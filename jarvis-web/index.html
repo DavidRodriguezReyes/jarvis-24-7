@@ -412,6 +412,7 @@
     }
     async function speak(text){
       stopVoice();
+      setState('thinking','Preparando voz, señor…');
       try{
         let r=null;
         for(let attempt=0;attempt<2;attempt++){
