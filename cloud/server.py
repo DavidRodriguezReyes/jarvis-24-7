@@ -412,7 +412,8 @@ def api_logout():
 def index():
     with open(os.path.join(UI_DIR, "index.html"), "r", encoding="utf-8") as f:
         html = f.read()
-    return Response(html.replace("</body>", PIN_GATE + "</body>"), mimetype="text/html")
+    return Response(html.replace("</body>", PIN_GATE + "</body>"), mimetype="text/html",
+                    headers={"Cache-Control": "no-store, must-revalidate"})
 
 
 @app.get("/<path:asset>")
@@ -422,7 +423,10 @@ def static_asset(asset):
     if not file.startswith(os.path.abspath(UI_DIR) + os.sep) or not os.path.isfile(file):
         return jsonify({"error": "No encontrado."}), 404
     mimetypes.add_type("application/manifest+json", ".webmanifest")
-    return send_file(file, mimetype=mimetypes.guess_type(file)[0] or "application/octet-stream")
+    resp = send_file(file, mimetype=mimetypes.guess_type(file)[0] or "application/octet-stream")
+    if asset == "sw.js":
+        resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.get("/api/status")
