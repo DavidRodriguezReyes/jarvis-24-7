@@ -276,11 +276,15 @@ def ai_chat(system, text):
         last_error = None
         for model in dict.fromkeys(models):
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model)}:generateContent?key={urllib.parse.quote(os.environ['GEMINI_API_KEY'])}"
-            try:
-                data = http_json(url, "POST", body, timeout=45)
-                return (data.get("candidates") or [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "").strip()
-            except Exception as e:
-                last_error = e
+            for _ in range(2):
+                try:
+                    data = http_json(url, "POST", body, timeout=20)
+                    answer = (data.get("candidates") or [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "").strip()
+                    if answer:
+                        return answer
+                    last_error = RuntimeError("Respuesta vacía del modelo")
+                except Exception as e:
+                    last_error = e
         raise RuntimeError(str(last_error))
     if provider == "openai":
         base = (os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
@@ -307,7 +311,12 @@ def synth_neural(text, preset, intensity):
         mp3 = os.path.join(tmp, "voz.mp3")
         wav_in = os.path.join(tmp, "bruto.wav")
         wav_out = os.path.join(tmp, "jarvis.wav")
-        asyncio.run(edge_tts.Communicate(text, voice, rate="-6%", pitch="-4Hz").save(mp3))
+        try:
+            asyncio.run(edge_tts.Communicate(text, voice, rate="-6%", pitch="-4Hz").save(mp3))
+        except Exception:
+            # Respaldo gratuito si Microsoft rechaza Edge TTS
+            from gtts import gTTS
+            gTTS(text=text, lang="es").save(mp3)
         subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error",
                         "-i", mp3, "-ac", "1", "-ar", "22050", "-c:a", "pcm_s16le", wav_in],
                        check=True, timeout=60)
@@ -535,8 +544,9 @@ def api_chat():
               f"Datos conectados (úsalos como fuente y no inventes): {extra or 'No se consultaron servicios externos.'}")
     try:
         answer = ai_chat(system, text)
-    except Exception as e:
-        return jsonify({"error": str(e)}), 502
+    except Exception:
+        # Aun si el proveedor de IA falla, Jarvis responde y se le escucha
+        return jsonify({"answer": "Señor, mis sistemas están recuperándose. Inténtelo de nuevo en un momento.", "fallback": True})
     if not re.search(r"\bseñor\b", answer, re.I):
         answer = f"Señor, {answer}"
     return jsonify({"answer": answer})

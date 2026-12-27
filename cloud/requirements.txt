@@ -1,5 +1,6 @@
 Flask>=3.0,<4
 edge-tts>=7.4,<8
+gTTS>=2.5,<3
 numpy>=1.26,<3
 imageio-ffmpeg>=0.5,<1
 gunicorn>=22,<24

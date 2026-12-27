@@ -267,6 +267,7 @@
       <button id="google">Conectar Google</button><button id="briefing">Tiempo y tareas</button>
     </div>
     <input id="googleClientFile" class="hidden" type="file" accept=".json,application/json">
+    <audio id="player" playsinline preload="auto" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></audio>
 
     <div id="voicePanel" class="voice-panel hidden">
       <div class="voice-title">Efecto de voz</div>
@@ -292,7 +293,9 @@
     const $=id=>document.getElementById(id);
     const scene=$('scene'),canvas=$('sphere'),ctx=canvas.getContext('2d');
     let width=0,height=0,dpr=1,angle=0,state='idle',active=false,recognition=null,briefing=null;
-    let audioCtx=null,analyser=null,voiceData=null,currentSource=null,voiceLevel=0,voiceRms=0;
+    let audioCtx=null,analyser=null,voiceData=null,mediaSrc=null,currentSource=null,voiceLevel=0,voiceRms=0;
+    let blobUrl=null,isCloud=false,lastDraw=0;
+    const player=$('player');
 
     // Marcas de precisión del anillo exterior
     (()=>{const g=$('ticks'),ns='http://www.w3.org/2000/svg';for(let i=0;i<72;i++){
@@ -326,8 +329,11 @@
     }
     window.addEventListener('resize',resize,{passive:true});resize();
 
-    function draw(){
-      if(analyser&&currentSource){
+    function draw(ts){
+      requestAnimationFrame(draw);
+      if(ts&&ts-lastDraw<32)return;
+      lastDraw=ts||0;
+      if(analyser&&(currentSource||!player.paused)){
         analyser.getByteTimeDomainData(voiceData);
         let sum=0;for(const v of voiceData){const a=(v-128)/128;sum+=a*a;}
         voiceRms=Math.sqrt(sum/voiceData.length);
@@ -365,25 +371,36 @@
         ctx.beginPath();ctx.arc(px,py,dot,0,Math.PI*2);ctx.fill();
       }
       angle+=state==='speaking'?.0035+voiceLevel*.004:state==='listening'?.0027:state==='thinking'?.0028:.00145;
-      requestAnimationFrame(draw);
     }
-    draw();
+    requestAnimationFrame(draw);
 
     function setState(next,label){state=next;scene.dataset.state=next;$('state').textContent=label;$('telState').textContent=next.toUpperCase();}
     function reveal(){active=true;scene.dataset.active='true';$('composer').classList.remove('hidden');$('tools').classList.remove('hidden');}
     function showText(text){const box=$('response');box.textContent=text;box.classList.add('visible');}
 
     function ensureAudio(){
-      if(!audioCtx){
-        audioCtx=new (window.AudioContext||window.webkitAudioContext)();
-        analyser=audioCtx.createAnalyser();analyser.fftSize=256;
-        analyser.connect(audioCtx.destination);
-        voiceData=new Uint8Array(analyser.frequencyBinCount);
-      }
-      if(audioCtx.state==='suspended')audioCtx.resume();
+      try{
+        if(!audioCtx){
+          const AC=window.AudioContext||window.webkitAudioContext;
+          if(!AC)return;
+          audioCtx=new AC();
+          analyser=audioCtx.createAnalyser();analyser.fftSize=256;
+          analyser.connect(audioCtx.destination);
+          voiceData=new Uint8Array(analyser.frequencyBinCount);
+          if(!mediaSrc){
+            mediaSrc=audioCtx.createMediaElementSource(player);
+            mediaSrc.connect(analyser);
+          }
+        }
+        if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});
+      }catch{}
     }
+    // iOS exige desbloquear el audio dentro de un gesto del usuario
+    ['pointerdown','touchstart','click','keydown'].forEach(ev=>document.addEventListener(ev,ensureAudio,{passive:true}));
     function stopVoice(){
       if(currentSource){try{currentSource.stop()}catch{}try{currentSource.disconnect()}catch{}currentSource=null;}
+      try{player.pause();player.removeAttribute('src');player.load()}catch{}
+      if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}
       voiceLevel=0;voiceRms=0;
       if('speechSynthesis'in window)speechSynthesis.cancel();
     }
@@ -396,36 +413,57 @@
     async function speak(text){
       stopVoice();
       try{
-        const r=await fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});
+        let r=null;
+        for(let attempt=0;attempt<2;attempt++){
+          r=await fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});
+          if(r.ok)break;
+          if(attempt===0){setState('thinking','Despertando voz, señor…');await new Promise(res=>setTimeout(res,900));}
+        }
         if(!r.ok)throw Error('Voz no disponible');
+        const buf=await r.arrayBuffer();
         ensureAudio();
-        const buffer=await audioCtx.decodeAudioData(await r.arrayBuffer());
+        blobUrl=URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
+        player.src=blobUrl;
+        player.onended=()=>{if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}voiceLevel=0;setState('idle','Listo, señor');};
+        player.onerror=()=>{if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}fallbackSpeak(text);};
         setState('speaking','Respondiendo, señor');
-        const src=audioCtx.createBufferSource();src.buffer=buffer;src.connect(analyser);
-        currentSource=src;
-        src.onended=()=>{if(currentSource===src){currentSource=null;voiceLevel=0;setState('idle','Listo, señor');}};
-        src.start();
+        await player.play();
       }catch{fallbackSpeak(text)}
     }
-    async function api(url,options={}){const r=await fetch(url,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});const data=await r.json();if(!r.ok)throw Error(data.error||'No se pudo completar la solicitud.');return data}
+    async function api(url,options={}){
+      const fetchOnce=async()=>{
+        const r=await fetch(url,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});
+        const data=await r.json().catch(()=>({error:'Respuesta no válida del servidor'}));
+        if(!r.ok){const e=Error(data.error||'No se pudo completar la solicitud.');e.status=r.status;throw e;}
+        return data;
+      };
+      try{return await fetchOnce()}
+      catch(e){
+        // En el plan gratis el servidor puede estar despertando: reintenta una vez
+        if(e.status===401||e.status===429||e.status===400)throw e;
+        setState('thinking','Despertando sistema, señor…');
+        await new Promise(r=>setTimeout(r,900));
+        return await fetchOnce();
+      }
+    }
     async function send(text){
-      if(!text.trim())return;reveal();$('message').value='';showText('');setState('thinking','Pensando, señor');
+      if(!text.trim())return;reveal();ensureAudio();$('message').value='';showText('');setState('thinking','Pensando, señor');
       try{const data=await api('/api/chat',{method:'POST',body:JSON.stringify({text:text.trim()})});showText(data.answer);speak(data.answer)}
       catch(error){const message=`Señor, ${error.message}`;showText(message);speak(message)}
     }
-    $('composer').onsubmit=e=>{e.preventDefault();send($('message').value)};
+    $('composer').onsubmit=e=>{e.preventDefault();ensureAudio();send($('message').value)};
 
     const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
     function listen(){
-      reveal();
-      if(!Recognition){setState('idle','Use el dictado del teclado, señor');$('message').focus();return}
+      reveal();ensureAudio();
+      if(!Recognition){setState('idle','Pulsa el micrófono del teclado, señor');$('message').focus();return}
       if(recognition)return;
       recognition=new Recognition();recognition.lang='es-ES';recognition.interimResults=false;recognition.maxAlternatives=1;
       recognition.onstart=()=>setState('listening','Te escucho, señor');
-      recognition.onresult=e=>send(e.results[0][0].transcript);
-      recognition.onerror=()=>{recognition=null;setState('idle','No pude activar el micrófono, señor');};
+      recognition.onresult=e=>{const t=e.results[0][0].transcript;recognition=null;send(t)};
+      recognition.onerror=e=>{recognition=null;setState('idle',e.error==='not-allowed'?'Permite el micrófono en Safari, señor':'Pulsa el micrófono del teclado, señor');$('message').focus()};
       recognition.onend=()=>{recognition=null;if(state==='listening')setState('idle','Listo, señor');};
-      try{recognition.start()}catch{recognition=null;setState('idle','Listo, señor')}
+      try{recognition.start()}catch{recognition=null;setState('idle','Pulsa el micrófono del teclado, señor');$('message').focus()}
     }
     canvas.addEventListener('click',listen);
     canvas.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();listen()}});
@@ -457,11 +495,19 @@
     $('googleClientFile').onchange=async e=>{const file=e.target.files?.[0];if(!file)return;try{const client=JSON.parse(await file.text());await api('/api/google/client',{method:'POST',body:JSON.stringify(client)});if(location.hostname==='localhost'||location.hostname==='127.0.0.1')location.href='/api/google/connect';else{const text='Cliente de Google guardado, señor. Abre Jarvis en el ordenador y pulsa Conectar Google para autorizar tu cuenta.';showText(text);speak(text)}}catch(error){showText(`Señor, no pude leer ese archivo OAuth: ${error.message}`)}e.target.value=''};
     $('briefing').onclick=async()=>{setState('thinking','Consultando, señor');try{briefing=await api('/api/briefing');const text=`Señor. ${briefing.weather} ${briefing.tasks}`;showText(text);speak(text)}catch(error){showText(`Señor, ${error.message}`);setState('idle','Listo, señor')}};
     api('/api/briefing').then(data=>{briefing=data}).catch(()=>{});
-    api('/api/status').then(s=>{$('telLink').textContent=s.cloud?'NUBE 24/7':'LOCAL';$('telModel').textContent=(s.model||'QWEN 2.5').toUpperCase().slice(0,12);$('telMem').textContent=(s.memories||0)+' DATOS';$('linkTag').textContent=s.cloud?'JARVIS OS · NUBE 24/7':'JARVIS OS · 100% LOCAL'}).catch(()=>{});
+    api('/api/status').then(s=>{
+      isCloud=Boolean(s.cloud);
+      $('telLink').textContent=s.cloud?'NUBE 24/7':'LOCAL';
+      $('telModel').textContent=(s.model||'QWEN 2.5').toUpperCase().slice(0,12);
+      $('telMem').textContent=(s.memories||0)+' DATOS';
+      $('linkTag').textContent=s.cloud?'JARVIS OS · NUBE 24/7':'JARVIS OS · 100% LOCAL';
+      // El sondeo de actividad solo existe en el PC local; en la nube saturaría el servidor
+      if(!isCloud)setInterval(localActivity,1000);
+    }).catch(()=>{});
     syncVoicePanel();
 
     let remoteState='idle';
-    setInterval(async()=>{
+    async function localActivity(){
       try{
         const remote=(await api('/api/activity')).state;
         if(remote!=='idle'){
@@ -472,7 +518,7 @@
           if(state===was)setState('idle','Listo, señor');
         }
       }catch{}
-    },180);
+    }
     if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
   </script>
 </body>
