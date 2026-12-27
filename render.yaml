@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: jarvis-24-7
+    runtime: python
+    plan: free
+    rootDir: .
+    buildCommand: pip install -r cloud/requirements.txt
+    startCommand: gunicorn -w 2 -k gthread --threads 4 -b 0.0.0.0:$PORT cloud.server:app
+    healthCheckPath: /health
+    envVars:
+      - key: JARVIS_PIN
+        sync: false
+      - key: JARVIS_SECRET
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: EDGE_VOICE
+        value: es-ES-AlvaroNeural
+      - key: JARVIS_DATA_DIR
+        value: /tmp/jarvis-data

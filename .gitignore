@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+previews/
+cloud/data/
+*.wav
+*.mp3
+OllamaSetup.exe

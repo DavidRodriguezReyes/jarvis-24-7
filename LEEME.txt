@@ -1,0 +1,43 @@
+JARVIS · EDICIÓN PRO (LOCAL + NUBE 24/7)
+========================================
+
+EN ESTE PC (local, funciona sin internet)
+-----------------------------------------
+1. Haz doble clic en Instalar-Jarvis.bat (solo la primera vez).
+2. En cualquier momento: Arrancar-Jarvis.bat.
+3. Jarvis usa `intro.mpeg` de música de fondo, abre la interfaz nueva y arranca el
+   reconocimiento de voz en español. También queda configurado con Windows.
+
+Acceso local: http://localhost:8787
+
+VOZ PRO CON EFECTO JARVIS
+-------------------------
+- Voz neural española Álvaro (Edge TTS) si hay internet; si no, voz Pablo de Windows
+  totalmente offline. En ambos casos se aplica el mismo efecto metálico de comunicador:
+  tono ligeramente grave, modulación en anillo, filtro radial, resonancia metálica,
+  eco sutil y reverb corta (jarvis-voice.py).
+- La esfera / arc reactor reacciona al volumen real de la voz.
+- Botón ♫ en la interfaz: elige entre Jarvis metálico, Radio digital, Robótico grave
+  o Sin efecto, y ajusta la intensidad. Se guarda en %USERPROFILE%\.jarvis\config.json.
+
+DISEÑO IRON MAN
+---------------
+HUD de arc reactor: anillos giratorios con marcas de precisión, radar de escucha,
+núcleo de energía cian, telemetría, rejilla técnica y líneas de barrido; app
+instalable en iPhone (PWA con icono propio, service worker y pantalla completa).
+
+IPHONE SIN QUE EL PC ESTÉ ENCENDIDO (NUBE 24/7)
+-----------------------------------------------
+Todo el cerebro y la voz se ejecutan en la nube, protegidos con PIN:
+  - cloud/server.py   servidor Flask (HTTPS, PIN, Gemini/OpenAI/Groq, Edge TTS + DSP)
+  - render.yaml       despliegue gratis en Render desde GitHub
+  - Dockerfile        para VPS propio siempre encendido
+  - cloud/DESPLIEGUE.md  guía paso a paso para dejarlo funcionando en el iPhone
+
+Mientras tanto, desde el iPhone en la misma WiFi puedes probar la versión cloud
+en http://<IP-del-PC>:8090 (PID del servidor cloud en ejecución), con PIN 123456.
+
+REQUISITOS LOCALES
+------------------
+Node.js, Python 3 con numpy (+ edge-tts e imageio-ffmpeg para la voz neural),
+Ollama con qwen2.5:3b y Tailscale para el acceso remoto mientras el PC está encendido.

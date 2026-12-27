@@ -1,0 +1,161 @@
+<# :
+@echo off
+set "JF=%~f0"
+powershell -NoProfile -STA -ExecutionPolicy Bypass -Command "iex (Get-Content -LiteralPath $env:JF -Raw -Encoding UTF8)"
+pause
+exit /b
+#>
+$carpeta = $env:USERPROFILE
+$inicio = [Environment]::GetFolderPath('Startup')
+$proyecto = Split-Path -Parent $env:JF
+$cancionOrigen = Join-Path $proyecto 'intro.mpeg'
+$cancion = Join-Path $carpeta 'intro.mpeg'
+if (-not (Test-Path -LiteralPath $cancionOrigen)) {
+    Write-Host "No encuentro la canción de fondo: $cancionOrigen"
+    exit
+}
+Copy-Item -LiteralPath $cancionOrigen -Destination $cancion -Force
+
+@'
+Add-Type -AssemblyName PresentationCore
+Add-Type -AssemblyName System.Speech
+
+# Reproduce la única canción configurada.
+$cancion = Join-Path $env:USERPROFILE 'intro.mpeg'
+$musica = New-Object System.Windows.Media.MediaPlayer
+$musica.Open([uri]$cancion)
+$musica.Volume = 0.15
+$musica.Play()
+
+# Abre la interfaz propia de Jarvis, servida por el modelo local.
+$url = 'http://localhost:8787'
+try { Start-Process chrome "--app=$url" -ErrorAction Stop }
+catch { Start-Process msedge "--app=$url" }
+
+# Memoria compartida con la interfaz del iPhone.
+$memoriaPath = Join-Path $env:USERPROFILE '.jarvis\config.json'
+$memoriaConfig = @{ memories = @() }
+$memoria = @()
+if (Test-Path -LiteralPath $memoriaPath) {
+    try {
+        $memoriaConfig = Get-Content -LiteralPath $memoriaPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $memoria = @($memoriaConfig.memories)
+    }
+    catch { $memoria = @() }
+}
+
+$modelo = 'qwen2.5:3b'
+$url = 'http://localhost:11434/api/chat'
+$voz = New-Object -ComObject SAPI.SpVoice
+function Set-JarvisActivity([string]$estado) {
+    try { Invoke-RestMethod -Uri 'http://127.0.0.1:8787/api/activity' -Method Post -ContentType 'application/json' -Body (@{ state = $estado } | ConvertTo-Json) -TimeoutSec 2 | Out-Null } catch {}
+}
+function Say-Jarvis([string]$mensaje) {
+    Set-JarvisActivity 'speaking'
+    $wavTemporal = Join-Path $env:TEMP 'jarvis-voz.wav'
+    try {
+        $cuerpo = @{ text = $mensaje } | ConvertTo-Json -Compress
+        Invoke-WebRequest -Uri 'http://127.0.0.1:8787/api/speak' -Method Post -UseBasicParsing `
+            -ContentType 'application/json; charset=utf-8' `
+            -Body ([Text.Encoding]::UTF8.GetBytes($cuerpo)) `
+            -OutFile $wavTemporal -TimeoutSec 90
+        $reproductor = New-Object System.Media.SoundPlayer($wavTemporal)
+        try { $reproductor.PlaySync() } finally { $reproductor.Dispose() }
+    } catch {
+        # Si el servidor local no está arrancado, se usa la voz de Windows sin efecto.
+        $voz.Speak($mensaje) | Out-Null
+    } finally {
+        Remove-Item -LiteralPath $wavTemporal -Force -ErrorAction SilentlyContinue
+        Set-JarvisActivity 'idle'
+    }
+}
+try {
+    $cat = New-Object -ComObject SAPI.SpObjectTokenCategory
+    $cat.SetId('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices', $false)
+    $pablo = $cat.EnumerateTokens() | Where-Object { $_.GetDescription() -like '*Pablo*' } | Select-Object -First 1
+    if ($pablo) { $voz.Voice = $pablo }
+} catch {}
+
+try {
+    $reconocedores = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
+    $cultura = [Globalization.CultureInfo]::GetCultureInfo('es-ES')
+    $config = $reconocedores | Where-Object { $_.Culture.Name -eq 'es-ES' } | Select-Object -First 1
+    if (-not $config) { throw 'Windows no tiene reconocimiento de voz en español instalado.' }
+    $escucha = New-Object System.Speech.Recognition.SpeechRecognitionEngine($config)
+    $escucha.SetInputToDefaultAudioDevice()
+    $escucha.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
+} catch {
+    Say-Jarvis "Señor, no puedo activar el micrófono o el reconocimiento de español: $($_.Exception.Message)"
+    exit
+}
+
+$hora = (Get-Date).Hour
+if ($hora -lt 12) { $saludo = 'Buenos días' }
+elseif ($hora -lt 19) { $saludo = 'Buenas tardes' }
+else { $saludo = 'Buenas noches' }
+$briefing = $null
+try { $briefing = Invoke-RestMethod -Uri 'http://127.0.0.1:8787/api/briefing' -TimeoutSec 20 } catch {}
+$saludoTexto = "$saludo, señor. Mucho ánimo con el trabajo; estoy aquí para ayudarte."
+if ($briefing) {
+    if ($briefing.weather -and -not $briefing.weatherError) { $saludoTexto += " El tiempo: $($briefing.weather)" }
+    if ($briefing.tasks) { $saludoTexto += " $($briefing.tasks)" }
+}
+Say-Jarvis $saludoTexto
+while ($true) {
+    Set-JarvisActivity 'listening'
+    try { $resultado = $escucha.Recognize([TimeSpan]::FromSeconds(15)) }
+    catch { Say-Jarvis 'Señor, no puedo acceder al micrófono.'; break }
+    if (-not $resultado -or [string]::IsNullOrWhiteSpace($resultado.Text)) { Set-JarvisActivity 'idle'; continue }
+    Set-JarvisActivity 'thinking'
+    $entrada = $resultado.Text.Trim()
+    $musica.Stop()
+    Write-Host "Tú: $entrada"
+
+    if ($entrada -match '^(jarvis[, ]*)?(termina|adiós|hasta luego|apágate)$') {
+        Say-Jarvis 'Hasta luego, señor.'
+        break
+    }
+    if ($entrada -match '^(jarvis[, ]*)?olvida todo$') {
+        $memoria = @()
+        $memoriaConfig.memories = @()
+        ConvertTo-Json -InputObject $memoriaConfig -Depth 8 | Set-Content -LiteralPath $memoriaPath -Encoding UTF8
+        Say-Jarvis 'He borrado lo que me habías enseñado, señor.'
+        continue
+    }
+    if ($entrada -match '^(jarvis[, ]*)?recuerda que\s+(.+)$') {
+        $hecho = $Matches[2].Trim().TrimEnd('.')
+        if ($hecho -and $hecho -notin $memoria) { $memoria += $hecho }
+        $memoriaConfig.memories = @($memoria)
+        ConvertTo-Json -InputObject $memoriaConfig -Depth 8 | Set-Content -LiteralPath $memoriaPath -Encoding UTF8
+        Say-Jarvis 'De acuerdo, lo recordaré, señor.'
+        continue
+    }
+
+    try {
+        $hechos = if ($memoria.Count) { ($memoria | ForEach-Object { "- $_" }) -join "`n" } else { 'Todavía no me has enseñado datos personales.' }
+        $system = "Eres Jarvis, un asistente personal que conversa en español. Responde de forma natural, breve y útil. Usa estas enseñanzas del usuario cuando sean relevantes y no inventes datos: `n$hechos"
+        $body = @{ model = $modelo; stream = $false; messages = @(@{ role = 'system'; content = $system }, @{ role = 'user'; content = $entrada }) } | ConvertTo-Json -Depth 8
+        $respuesta = (Invoke-RestMethod -Uri $url -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 120).message.content
+        if ($respuesta) {
+            if ($respuesta -notmatch '(?i)\bseñor\b') { $respuesta = "Señor, $respuesta" }
+            Write-Host "Jarvis: $respuesta"
+            Say-Jarvis $respuesta
+        } else { throw 'El modelo devolvió una respuesta vacía.' }
+    } catch {
+        Say-Jarvis 'Señor, no encuentro la inteligencia artificial local. Revisa Ollama y el modelo Qwen.'
+        Write-Host 'Con Ollama instalado y abierto, ejecuta: ollama pull qwen2.5:3b'
+    }
+}
+$escucha.Dispose()
+$musica.Stop()
+'@ | Set-Content -LiteralPath "$carpeta\jarvis.ps1" -Encoding UTF8
+
+# Se inicia automáticamente con Windows.
+'@powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%USERPROFILE%\jarvis.ps1"' |
+    Set-Content -LiteralPath "$inicio\jarvis.cmd" -Encoding ASCII
+$webCommand = '@start "" /min node "' + (Join-Path $proyecto 'jarvis-server.js') + '"'
+Set-Content -LiteralPath "$inicio\jarvis-web.cmd" -Value $webCommand -Encoding ASCII
+
+Write-Host 'Jarvis instalado. Arrancando...'
+Start-Process -FilePath 'node' -ArgumentList ('"' + (Join-Path $proyecto 'jarvis-server.js') + '"') -WindowStyle Hidden
+Start-Process "$inicio\jarvis.cmd"
