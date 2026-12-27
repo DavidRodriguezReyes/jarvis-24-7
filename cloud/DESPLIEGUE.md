@@ -12,6 +12,8 @@ pantalla de inicio como una app (PWA). Va protegida con PIN.
 4. Rellena las variables cuando te las pida:
    - `JARVIS_PIN`: el PIN de 4-6 cifras que usarás en el iPhone.
    - `GEMINI_API_KEY`: créala gratis en https://aistudio.google.com/apikey.
+   - `GEMINI_MODEL`: déjalo en `gemini-3.5-flash-lite` (si falla por demanda, el
+     servidor prueba automáticamente `gemini-3.1-flash-lite`).
    - (Alternativa) Si prefieres OpenAI o Groq, deja `GEMINI_API_KEY` vacía y añade
      `OPENAI_API_KEY` y, para Groq, `OPENAI_BASE_URL=https://api.groq.com/openai/v1`
      y `OPENAI_MODEL=llama-3.3-70b-versatile`.

@@ -6,7 +6,7 @@ Variables de entorno:
   JARVIS_PUBLIC_URL    URL pública, p. ej. https://jarvis-xxxx.onrender.com
   JARVIS_DATA_DIR      Carpeta de configuración (por defecto ./cloud/data)
   GEMINI_API_KEY       Clave de Google AI Studio
-  GEMINI_MODEL         gemini-2.5-flash (por defecto)
+  GEMINI_MODEL         gemini-3.5-flash-lite (por defecto, con fallback a 3.1-flash-lite)
   OPENAI_API_KEY       Clave OpenAI / Groq / OpenRouter
   OPENAI_BASE_URL      https://api.openai.com/v1 (o https://api.groq.com/openai/v1)
   OPENAI_MODEL         gpt-4o-mini (por defecto)
@@ -267,14 +267,21 @@ def ai_provider():
 def ai_chat(system, text):
     provider = ai_provider()
     if provider == "gemini":
-        model = os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash"
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model)}:generateContent?key={urllib.parse.quote(os.environ['GEMINI_API_KEY'])}"
-        data = http_json(url, "POST", {
+        models = [os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+        body = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": text}]}],
             "generationConfig": {"temperature": 0.6, "maxOutputTokens": 600},
-        })
-        return (data.get("candidates") or [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "").strip()
+        }
+        last_error = None
+        for model in dict.fromkeys(models):
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model)}:generateContent?key={urllib.parse.quote(os.environ['GEMINI_API_KEY'])}"
+            try:
+                data = http_json(url, "POST", body, timeout=45)
+                return (data.get("candidates") or [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "").strip()
+            except Exception as e:
+                last_error = e
+        raise RuntimeError(str(last_error))
     if provider == "openai":
         base = (os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
         model = os.environ.get("OPENAI_MODEL") or "gpt-4o-mini"
