@@ -70,6 +70,12 @@ Para registrar otro programa del PC, crea `%USERPROFILE%\.jarvis\apps.json` (o `
 
 Después di «Abre OBS» en el propio PC. Las acciones dentro de los servicios conectados usan sus API; registrar un `.exe` permite abrirlo, no manejar sus menús.
 
+## Conversación continua, resumen al abrir y quién te escribe
+
+- **Conversación continua (tipo Siri):** tras cada respuesta Jarvis vuelve a abrir el micrófono solo y espera tu siguiente frase; si no dices nada en unos segundos, se queda a la espera hasta que toques el reactor. Se activa o desactiva en **Ajustes → Conversación continua**, y si el permiso del micrófono ya está concedido empieza a escuchar nada más abrir la página.
+- **Al abrir:** con **Ajustes → Al abrir: música y resumen del día**, al abrir Jarvis en el PC pone música en Spotify (si hay dispositivo activo) y lee el saludo con los correos sin leer, la agenda de hoy, las tareas pendientes y el tiempo. Viene activado en el PC y desactivado en el teléfono. También se pide a mano con «Buenos días», «Resumen del día» o «Qué hay hoy».
+- **«¿Quién me ha escrito?»** lista los correos sin leer con remitente y asunto. WhatsApp y Telegram no ofrecen API para cuentas personales, así que sus chats no se pueden leer; el resto de servicios conectados se consultan con «Consulta \<app\>».
+
 ## Conversación libre y acceso desde el iPhone
 
 - **IA local:** instala Ollama, abre la aplicación y ejecuta `ollama pull qwen2.5:3b`. Puedes elegir otro modelo ya instalado con `OLLAMA_MODEL`. Jarvis lo precarga al arrancar para acortar la espera de la primera respuesta; `JARVIS_PRELOAD=0` desactiva la precarga.

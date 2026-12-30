@@ -31,6 +31,7 @@ la última vez?» o «Recuerda que los martes estudio inglés».
 «Organiza mi día». «Aplaza la tarea 1 al viernes». «Completa la tarea 1».
 «Abre Drive». «Abre la calculadora». «Lee mis correos sin leer».
 «Pon música de Queen en Spotify». «Pausa la música». «¿Quién te creó?».
+«Buenos días» (música y resumen del día). «¿Quién me ha escrito?».
 
 CUENTAS Y ACCESO DESDE EL MÓVIL
 ------------------------------

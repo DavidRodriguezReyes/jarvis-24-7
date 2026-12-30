@@ -324,6 +324,8 @@
       </details>
       <h3>Voz</h3>
       <label>Voz inmediata del dispositivo <input id="fastVoice" type="checkbox" checked></label>
+      <label>Conversación continua: habla sin tocar nada <input id="autoListen" type="checkbox" checked></label>
+      <label>Al abrir: música y resumen del día <input id="greetingBox" type="checkbox" checked></label>
       <details><summary>Efecto de voz de Jarvis</summary>
       <div class="voice-presets">
         <button data-preset="jarvis">Jarvis metálico</button>
@@ -504,12 +506,14 @@
       voiceLevel=0;voiceRms=0;
       if('speechSynthesis'in window)speechSynthesis.cancel();
     }
-    function fallbackSpeak(text,run,onPlay){
+    function fallbackSpeak(text,run,onPlay,onEnd=()=>{}){
       if(run!==speechRun)return;
-      if(!('speechSynthesis'in window)){onPlay();setState('idle','Listo');return;}
+      if(!('speechSynthesis'in window)){onPlay();setState('idle','Listo');onEnd();return;}
       const u=new SpeechSynthesisUtterance(text);u.lang='es-ES';u.rate=.96;
       const voices=speechSynthesis.getVoices();u.voice=voices.find(v=>/pablo|alvaro/i.test(v.name))||voices.find(v=>/^es(-|_)(ES|GB)/i.test(v.lang))||voices.find(v=>/^es/i.test(v.lang))||null;
-      u.onstart=()=>{if(run===speechRun){onPlay();setState('speaking','Respondiendo')}};u.onend=u.onerror=()=>{if(run===speechRun){onPlay();setState('idle','Listo')}};speechSynthesis.speak(u);
+      u.onstart=()=>{if(run===speechRun){onPlay();setState('speaking','Respondiendo')}};
+      u.onend=u.onerror=()=>{if(run===speechRun){onPlay();setState('idle','Listo');onEnd()}};
+      speechSynthesis.speak(u);
     }
     async function playBuffer(buf, run, onPlay){
       if(!audioCtx) throw Error('No AudioContext');
@@ -535,9 +539,10 @@
       voiceLevel=0; setState('idle','Listo, señor');
     }
 
-    async function speak(text,onPlay=()=>{}){
+    async function speak(text,onPlay=()=>{},onEnd=()=>{}){
       stopVoice();
       const run=speechRun;
+      const done=()=>{if(run===speechRun)onEnd()};
       setState('thinking','Preparando voz, señor…');
       try{
         const r=await fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text}),
@@ -549,16 +554,16 @@
 
         // En móvil reproducimos por WebAudio (AudioBufferSourceNode): no depende del gesto tras el await.
         if(isMobile && audioCtx){
-          try{ await playBuffer(buf, run, onPlay); pendingPlay=false; return; }catch(e){ /* fallback a <audio> */ }
+          try{ await playBuffer(buf, run, onPlay); pendingPlay=false; done(); return; }catch(e){ /* fallback a <audio> */ }
         }
 
         blobUrl=URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
         player.muted=false; player.volume=1;
         player.src=blobUrl;
         player.load();
-        player.onended=()=>{if(run!==speechRun)return;pendingPlay=false;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}voiceLevel=0;setState('idle','Listo, señor');};
+        player.onended=()=>{if(run!==speechRun)return;pendingPlay=false;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}voiceLevel=0;setState('idle','Listo, señor');done();};
         player.onplaying=()=>{if(run===speechRun)onPlay()};
-        player.onerror=()=>{if(run!==speechRun)return;pendingPlay=false;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}fallbackSpeak(text,run,onPlay);};
+        player.onerror=()=>{if(run!==speechRun)return;pendingPlay=false;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}fallbackSpeak(text,run,onPlay,onEnd);};
         setState('speaking','Respondiendo, señor');
         try{
           const p=player.play();
@@ -573,7 +578,7 @@
           setState('idle','Toca para escuchar, señor');
           $('listenAgain').classList.remove('hidden');
         }
-      }catch{fallbackSpeak(text,run,onPlay)}
+      }catch{fallbackSpeak(text,run,onPlay,onEnd)}
     }
 
     async function api(url,options={}){
@@ -597,10 +602,11 @@
       let data={},action=null,streamed='';
       const render=value=>{if(run===chatRun)showAnswer(value,data.sources,action)};
       const fast=$('fastVoice').checked && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+      const endReply=()=>{setState('idle','Toca el reactor para hablar');maybeAutoListen();};
       if(fast){
         spokenReply=new SpokenReply(render,()=>setState('speaking','Respondiendo'),()=>{
-          setState('idle','Toca el reactor para hablar');
-          if(spokenReply?.silent&&!spokenReply.spoke&&data.answer)speak(data.answer);
+          if(spokenReply?.silent&&!spokenReply.spoke&&data.answer)speak(data.answer,()=>render(data.answer),endReply);
+          else endReply();
         });
       }
       try{
@@ -608,12 +614,12 @@
         action=validAction(data.action);
         lastAnswer=data.answer;
         if(spokenReply)spokenReply.finish(data.answer);
-        else speak(data.answer,()=>render(data.answer));
+        else speak(data.answer,()=>render(data.answer),endReply);
         if(action?.navigate){render(data.answer);window.location.assign(action.url)}
       }catch(error){
         stopVoice();
         const message=error instanceof TypeError?'Se perdió la conexión con Jarvis. Comprueba el estado antes de repetir la orden.':error.message;
-        showText(message);setState('idle','Listo');
+        showText(message);setState('idle','Listo');maybeAutoListen();
       }finally{sending=false;$('composer').querySelector('button').disabled=false}
     }
     $('composer').onsubmit=e=>{e.preventDefault();ensureAudio();send($('message').value)};
@@ -623,19 +629,56 @@
       if(status?.cloud===false&&status.canConnect)
         api('/api/microphone',{method:'POST',body:JSON.stringify({active})}).catch(()=>{});
     }
-    function listen(){
+    let autoRounds=0;
+    function handsFree(){return $('autoListen').checked&&!sending&&!recognition&&!document.hidden}
+    // Tras cada respuesta se vuelve a abrir el micrófono: se habla sin tocar nada (como Siri).
+    function maybeAutoListen(){
+      if(!handsFree())return;
+      autoRounds=0;
+      setTimeout(()=>{if(handsFree())listen(true)},320);
+    }
+    function continueConversation(){
+      if(!handsFree())return;
+      autoRounds+=1;
+      if(autoRounds>2){autoRounds=0;return} // silencio: se espera al usuario
+      setTimeout(()=>{if(handsFree())listen(true)},280);
+    }
+    function listen(auto){
+      auto=auto===true;
       if(sending||recognition)return;
+      if(auto&&!handsFree())return;
       stopVoice();ensureAudio();
       $('response').classList.remove('visible');
-      if(!Recognition){setState('idle','Pulsa el micrófono del teclado, señor');$('message').focus();return}
+      if(!Recognition){if(!auto){setState('idle','Pulsa el micrófono del teclado, señor');$('message').focus()}return}
       const rec=new Recognition();recognition=rec;rec.lang='es-ES';rec.interimResults=false;rec.maxAlternatives=1;
-      rec.onstart=()=>{browserMic(true);setState('listening','Te escucho')};
-      rec.onresult=e=>{rec.onresult=null;try{rec.stop()}catch{};send(e.results[e.resultIndex][0].transcript)};
-      rec.onerror=e=>{setState('idle',e.error==='not-allowed'?'Permite el micrófono en el navegador':'Puedes dictar con el teclado');$('message').focus()};
-      rec.onend=()=>{browserMic(false);if(recognition===rec)recognition=null;if(state==='listening')setState('idle','Listo');};
-      try{rec.start()}catch{recognition=null;setState('idle','Puedes dictar con el teclado');$('message').focus()}
+      rec.onstart=()=>{browserMic(true);setState('listening',auto?'Te escucho, señor':'Te escucho')};
+      rec.onresult=e=>{rec.onresult=null;autoRounds=0;try{rec.stop()}catch{};send(e.results[e.resultIndex][0].transcript)};
+      rec.onerror=e=>{
+        if(auto&&(e.error==='no-speech'||e.error==='aborted'||e.error==='network'))return;
+        if(e.error==='not-allowed')autoRounds=3;
+        setState('idle',e.error==='not-allowed'?'Permite el micrófono en el navegador':'Puedes dictar con el teclado');
+        if(e.error!=='not-allowed')$('message').focus();
+      };
+      rec.onend=()=>{
+        browserMic(false);if(recognition===rec)recognition=null;
+        if(state==='listening')setState('idle','Listo');
+        if(auto&&!sending)continueConversation();
+      };
+      try{rec.start()}catch{
+        recognition=null;
+        if(auto)setState('idle','Toca el reactor para hablar');
+        else{setState('idle','Puedes dictar con el teclado');$('message').focus()}
+      }
     }
-    canvas.addEventListener('click',listen);
+    // Si el navegador ya tiene el micrófono permitido, se escucha desde el principio.
+    async function armHandsFree(){
+      if(!handsFree())return;
+      try{
+        const permission=await navigator.permissions?.query({name:'microphone'});
+        if(permission?.state==='granted'&&handsFree())listen(true);
+      }catch{}
+    }
+    canvas.addEventListener('click',()=>listen());
     canvas.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();listen()}});
 
     const voicePanel=$('voicePanel'),voiceButtons=[...document.querySelectorAll('.voice-presets button')];
@@ -648,6 +691,19 @@
     }
     try{$('fastVoice').checked=localStorage.getItem('jarvis-fast-voice')!=='off'}catch{}
     $('fastVoice').onchange=()=>{try{localStorage.setItem('jarvis-fast-voice',$('fastVoice').checked?'on':'off')}catch{}};
+    try{$('autoListen').checked=localStorage.getItem('jarvis-auto-listen')!=='off'}catch{}
+    $('autoListen').onchange=()=>{try{localStorage.setItem('jarvis-auto-listen',$('autoListen').checked?'on':'off')}catch{};autoRounds=0};
+    function greetingOn(){
+      try{const stored=localStorage.getItem('jarvis-greeting');if(stored!==null)return stored==='on'}catch{}
+      return !isCloud; // por defecto, el resumen solo al abrir en el PC
+    }
+    $('greetingBox').onchange=()=>{try{localStorage.setItem('jarvis-greeting',$('greetingBox').checked?'on':'off')}catch{}};
+    let greeted=false;
+    function maybeGreet(){
+      if(greeted||sending||recognition||!greetingOn()||$('message').value.trim())return;
+      greeted=true;
+      setTimeout(()=>{if(!sending&&!recognition&&greetingOn()&&!$('message').value.trim())send('Buenos días')},850);
+    }
     let status;
     async function refreshStatus(){
       status=await api('/api/status');
@@ -663,6 +719,7 @@
       $('spotifyImport').hidden=!status.canConnect;
       $('appImport').hidden=!status.canConnect;
       $('accountHint').textContent=status.canConnect?'':'Gestiona las cuentas desde el PC.';
+      $('greetingBox').checked=greetingOn();
     }
     function renderAccounts(){
       const rows=$('accountRows');rows.textContent='';
@@ -777,7 +834,12 @@
         }else setInterval(()=>api('/api/activity').then(localActivity).catch(()=>{}),1000);
       }
       if(new URLSearchParams(location.search).has('ajustes'))toggleSettings(true);
+      maybeGreet();
     }).catch(()=>{});
+
+    // Conversación continua: con el micrófono ya permitido se empieza a escuchar sin tocar nada.
+    setTimeout(armHandsFree, 900);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(armHandsFree,400)});
 
     let remoteState='idle';
     function localActivity(activity){

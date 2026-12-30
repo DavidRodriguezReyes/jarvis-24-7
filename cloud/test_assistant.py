@@ -160,6 +160,17 @@ class AssistantTests(unittest.TestCase):
         status = list(run(self.directory, "status", {"local": True}))[-1]
         self.assertNotIn("github", [item["id"] for item in status["providers"]])
 
+    def test_greeting_and_who_wrote(self):
+        reply = self.chat("Buenos días")["answer"]
+        self.assertTrue(any(word in reply for word in ("Buenos días", "Buenas tardes", "Buenas noches")))
+        self.assertIn("señor", reply)
+        self.assertIn("tareas", reply)  # plan del día
+        with closing(open_store(self.directory)) as db:
+            self.assertFalse(any("Buenos" in row["question"] for row in conversation.history(db, 5)))
+        self.assertEqual(self.chat("Hola")["answer"], "Aquí estoy. ¿Qué necesitas?")
+        self.assertIn("Autoriza tu cuenta de Google", self.chat("¿Quién me ha escrito?")["answer"])
+        self.assertIn("No puedo leer WhatsApp", self.chat("¿Quién me ha escrito en el ws?")["answer"])
+
     def test_stream_and_context_for_each_model(self):
         cases = {
             "ollama": b'{"message":{"content":"Hola."},"done":false}\n{"done":true}\n',

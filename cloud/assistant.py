@@ -208,6 +208,37 @@ def weather(city):
         return "No pude consultar el tiempo ahora."
 
 
+def day_briefing(accounts, today, zone):
+    """Saludo al abrir Jarvis: música, correo, agenda, tareas y tiempo."""
+    now = datetime.now(zone)
+    saludo = "Buenos días" if 5 <= now.hour < 13 else "Buenas tardes" if 13 <= now.hour < 21 else "Buenas noches"
+    parts = [f"{saludo}, señor."]
+    if accounts.connected("spotify"):
+        try:
+            accounts.api("spotify", "https://api.spotify.com/v1/me/player/play", "PUT")
+            parts.append("Pongo música mientras te cuento el día.")
+        except AssistantError:
+            pass  # sin dispositivo activo: se sigue sin música
+    if accounts.connected("google"):
+        try:
+            correos = google_summary(accounts, "sin leer", today, zone, True)
+            parts.append("No tienes correos sin leer." if correos.startswith("No hay")
+                         else correos.replace("Tus correos:", "Correos sin leer:", 1))
+        except AssistantError:
+            pass
+        try:
+            agenda = google_summary(accounts, "hoy", today, zone, False)
+            parts.append("Hoy no tienes eventos." if agenda.startswith("No tienes")
+                         else agenda.replace("Tu calendario:", "Agenda de hoy:", 1))
+        except AssistantError:
+            pass
+    parts.append(Organizer(accounts, today).plan())
+    location = setting(accounts.db, "location")
+    if location:
+        parts.append(weather(location))
+    return "\n".join(part for part in parts if part)
+
+
 def teach(db, fact):
     if not fact:
         raise AssistantError("Dime qué quieres que recuerde.")
@@ -356,6 +387,25 @@ def command(accounts, text, args, today, zone):
                 return {"answer": str(error), "action": {"type": "open", "url": "https://open.spotify.com/",
                                                          "label": "Abrir Spotify"}}
             raise
+    if re.fullmatch(r"(?:resumen del dia|dame el resumen|informe del dia|abre el dia|que hay hoy"
+                    r"|buenos dias|buenas tardes|buenas noches)", query):
+        return {"answer": day_briefing(accounts, today, zone), "private": True}
+    if re.match(r"^quien(?:es)? (?:me )?(?:ha|han|hizo|escribi[oó]|escrito|mand[oó]|envi[oó]|escribe|escriben|contactado)\b", query):
+        if re.search(r"\bwhatsapp\b|\bws\b", query):
+            return {"answer": "No puedo leer WhatsApp: es una cuenta personal y no tiene API para mí. "
+                              "Sí te leo el correo: dime «¿Quién me ha escrito?» y te digo quién te ha escrito."}
+        if "telegram" in query:
+            return {"answer": "Telegram tampoco deja leer tus chats personales desde un bot. "
+                              "Sí te leo el correo: dime «¿Quién me ha escrito?» y te digo quién te ha escrito."}
+        if not accounts.connected("google"):
+            return connection(accounts, "google", args)
+        try:
+            correos = google_summary(accounts, "sin leer", today, zone, True)
+        except AssistantError as error:
+            return {"answer": str(error), "fallback": True}
+        if correos.startswith("No hay"):
+            return {"answer": "No tienes correos sin leer."}
+        return {"answer": correos.replace("Tus correos:", "Te han escrito:", 1)}
     personal = re.match(r"^(?:lee(?:me)?|revisa|consulta|muestra(?:me)?|dime|que|cuales|tengo|hay|mis?|resumeme|agenda|calendario)\b", query)
     mail = re.search(r"\b(correos?|emails?|gmail)\b", query)
     own_calendar = re.search(r"\b(calendario|agenda)\b", query) or (
@@ -367,7 +417,7 @@ def command(accounts, text, args, today, zone):
     if re.search(r"\b(que tiempo hace|clima|temperatura|llueve|hace frio|hace calor)\b", query):
         city = re.search(r"\ben\s+(.+)$", text, re.I)
         return {"answer": weather(city[1] if city else setting(db, "location"))}
-    if query in ("hola", "buenos dias", "buenas tardes", "buenas noches", "estas ahi"):
+    if query in ("hola", "estas ahi"):
         return {"answer": "Aquí estoy. ¿Qué necesitas?"}
     if query in ("ayuda", "que puedes hacer"):
         return {"answer": "Puedo organizar tus tareas, consultar Gmail y Calendar, abrir aplicaciones y controlar Spotify. Prueba «Recuérdame llamar a Ana mañana», «Abre Drive» o «Pon música en Spotify»."}
