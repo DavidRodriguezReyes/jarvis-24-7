@@ -5,3 +5,8 @@ cloud/data/
 *.wav
 *.mp3
 OllamaSetup.exe
+assistant.sqlite3
+opencode.json
+google-client.json
+*-client.json
+config.json

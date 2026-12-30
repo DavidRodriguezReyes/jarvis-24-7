@@ -1,43 +1,45 @@
-JARVIS · EDICIÓN PRO (LOCAL + NUBE 24/7)
-========================================
+JARVIS · ASISTENTE PERSONAL
+Creado por David Rodríguez Reyes
+===============================
 
-EN ESTE PC (local, funciona sin internet)
------------------------------------------
-1. Haz doble clic en Instalar-Jarvis.bat (solo la primera vez).
-2. En cualquier momento: Arrancar-Jarvis.bat.
-3. Jarvis usa `intro.mpeg` de música de fondo, abre la interfaz nueva y arranca el
-   reconocimiento de voz en español. También queda configurado con Windows.
+EN WINDOWS
+----------
+Con Node.js y Python 3.10+ instalados, abre Arrancar-Jarvis.bat. Si ya tenías
+Jarvis abierto, cierra la instancia anterior para cargar esta versión.
+Instalar-Jarvis.bat instala o actualiza el arranque automático con Windows.
+La interfaz está en http://127.0.0.1:8787.
 
-Acceso local: http://localhost:8787
+Toca el reactor para hablar o escribe en el cuadro inferior. Si Windows tiene
+reconocimiento en español, también puedes decir «Jarvis, organiza mi día» sin
+tocar la pantalla. Para el dictado en el navegador, permite el micrófono.
 
-VOZ PRO CON EFECTO JARVIS
--------------------------
-- Voz neural española Álvaro (Edge TTS) si hay internet; si no, voz Pablo de Windows
-  totalmente offline. En ambos casos se aplica el mismo efecto metálico de comunicador:
-  tono ligeramente grave, modulación en anillo, filtro radial, resonancia metálica,
-  eco sutil y reverb corta (jarvis-voice.py).
-- La esfera / arc reactor reacciona al volumen real de la voz.
-- Botón ♫ en la interfaz: elige entre Jarvis metálico, Radio digital, Robótico grave
-  o Sin efecto, y ajusta la intensidad. Se guarda en %USERPROFILE%\.jarvis\config.json.
+VOZ Y MEMORIA
+-------------
+En el modo inmediato Jarvis empieza a leer por frases mientras llega la
+respuesta del modelo; cada frase aparece al empezar a sonar. Usa la voz del
+dispositivo. En Ajustes (⚙) puedes elegir el efecto metálico, radio, robótico
+o natural; estos efectos requieren preparar audio y pueden tardar más.
+En Windows el modo de escucha por nombre usa la voz de Windows.
 
-DISEÑO IRON MAN
----------------
-HUD de arc reactor: anillos giratorios con marcas de precisión, radar de escucha,
-núcleo de energía cian, telemetría, rejilla técnica y líneas de barrido; app
-instalable en iPhone (PWA con icono propio, service worker y pantalla completa).
+La conversación libre necesita Ollama con un modelo descargado o una clave
+de IA. Jarvis recuerda conversaciones entre sesiones. Prueba «¿De qué hablamos
+la última vez?» o «Recuerda que los martes estudio inglés».
 
-IPHONE SIN QUE EL PC ESTÉ ENCENDIDO (NUBE 24/7)
------------------------------------------------
-Todo el cerebro y la voz se ejecutan en la nube, protegidos con PIN:
-  - cloud/server.py   servidor Flask (HTTPS, PIN, Gemini/OpenAI/Groq, Edge TTS + DSP)
-  - render.yaml       despliegue gratis en Render desde GitHub
-  - Dockerfile        para VPS propio siempre encendido
-  - cloud/DESPLIEGUE.md  guía paso a paso para dejarlo funcionando en el iPhone
+ÓRDENES PARA PROBAR
+-------------------
+«Recuérdame preparar la presentación mañana con prioridad alta».
+«Organiza mi día». «Aplaza la tarea 1 al viernes». «Completa la tarea 1».
+«Abre Drive». «Abre la calculadora». «Lee mis correos sin leer».
+«Pon música de Queen en Spotify». «Pausa la música». «¿Quién te creó?».
 
-Mientras tanto, desde el iPhone en la misma WiFi puedes probar la versión cloud
-en http://<IP-del-PC>:8090 (PID del servidor cloud en ejecución), con PIN 123456.
+CUENTAS Y ACCESO DESDE EL MÓVIL
+------------------------------
+CONFIGURAR-INTEGRACIONES.md explica cómo conectar Google (con la voz: «Conecta
+Google»), Spotify y cualquier otra aplicación con OAuth desde Ajustes, además de
+configurar el modelo y conservar los datos. Spotify necesita Premium y un
+reproductor activo. Las tareas funcionan también sin Google.
 
-REQUISITOS LOCALES
-------------------
-Node.js, Python 3 con numpy (+ edge-tts e imageio-ffmpeg para la voz neural),
-Ollama con qwen2.5:3b y Tailscale para el acceso remoto mientras el PC está encendido.
+La misma interfaz está disponible para iPhone. Puedes usar el PC por Tailscale
+o desplegar el servidor privado con PIN y HTTPS: cloud/DESPLIEGUE.md.
+Para la voz con efectos instala numpy, edge-tts e imageio-ffmpeg; la voz
+inmediata del navegador y las órdenes locales no necesitan esos paquetes.

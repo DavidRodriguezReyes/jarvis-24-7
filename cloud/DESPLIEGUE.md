@@ -18,8 +18,7 @@ pantalla de inicio como una app (PWA). Va protegida con PIN.
      `OPENAI_API_KEY` y, para Groq, `OPENAI_BASE_URL=https://api.groq.com/openai/v1`
      y `OPENAI_MODEL=llama-3.3-70b-versatile`.
 5. Pulsa **Apply**. En 2-3 minutos tendrás `https://jarvis-24-7-xxxx.onrender.com`.
-   Opcional pero recomendado: añade `JARVIS_PUBLIC_URL` con esa URL HTTPS (asegura
-   cookies seguras y el retorno exacto de OAuth de Google).
+   Añade `JARVIS_PUBLIC_URL` con esa URL HTTPS (cookies seguras y retorno exacto de OAuth).
 6. Ábrelo en el iPhone → Safari → **Compartir → Añadir a pantalla de inicio**.
 7. Escribe el PIN y listo. Las frases repetidas se sirven desde caché en <1 s.
 
@@ -39,24 +38,24 @@ docker run -d --name jarvis --restart always -p 8090:8090 \
 ```
 
 Detrás de un reverse proxy con HTTPS (Caddy/Nginx). El volumen `jarvis_data` conserva
-memorias y la conexión de Google aunque reinicies el contenedor.
+historial, tareas, memorias y conexiones aunque reinicies el contenedor. Configura
+un `JARVIS_SECRET` estable si quieres conservar las sesiones entre despliegues.
 
 ## Voz
 
-Por defecto usa **Edge TTS `es-ES-AlvaroNeural`** (voz neural española, mucho más
-natural que la SAPI de Windows) y le aplica el mismo efecto `jarvis-voice.py`:
-tono ligeramente grave, modulación metálica, filtro de comunicador, eco sutil y reverb.
-Puedes cambiar el efecto y la intensidad desde el botón ♫ de la propia app; se guarda
-en la nube y afecta también al PC si comparten carpeta de datos.
+Por defecto el navegador lee por frases según llega la respuesta. En **⚙ Ajustes**
+puedes desactivar la voz inmediata para usar **Edge TTS `es-ES-AlvaroNeural`**
+con los efectos de `jarvis-voice.py`. El efecto y la intensidad se guardan en el servidor.
 
 ## Datos personales
 
 - El PIN se verifica con hash SHA-256 y sesión firmada (cookie HttpOnly).
-- Google (Gmail, Calendar, Tasks) se conecta desde el botón **Conectar Google** usando
-  la URL pública HTTPS. Para OAuth en producción, añade esa URL como URI de redirección
-  autorizada en Google Cloud Console: `https://TU-URL/oauth/callback`.
+- Google y Spotify se autorizan desde **⚙ Ajustes**. Configura la URI de Google
+  `https://TU-URL/oauth/callback` y la de Spotify `https://TU-URL/oauth/spotify/callback`.
+  Los permisos y las variables de cada proveedor se explican en
+  [CONFIGURAR-INTEGRACIONES.md](../CONFIGURAR-INTEGRACIONES.md).
 - `JARVIS_DATA_DIR` en Render apunta a `/tmp` (efímero); para conservar memorias y
-  tokens de Google entre reinicios, conecta un **Persistent Disk** en Render y cambia
+  historial, tareas y tokens entre despliegues, conecta un **Persistent Disk** en Render y cambia
   `JARVIS_DATA_DIR` a `/data`.
 
 ## Probar en este PC antes de desplegar
@@ -66,5 +65,5 @@ $env:JARVIS_PIN='123456'
 $env:GEMINI_API_KEY='tu_clave'
 python cloud\server.py
 ```
-Abre http://localhost:8090. Si no hay clave de IA, el resto de la app y la voz siguen
-funcionando, pero `/api/chat` avisará de que falta configurar el proveedor.
+Abre http://127.0.0.1:8090. Si no hay clave de IA, las órdenes de tareas,
+aplicaciones, memoria y servicios conectados siguen funcionando.

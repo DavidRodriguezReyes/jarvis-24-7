@@ -22,7 +22,8 @@
       --mono:ui-monospace,SFMono-Regular,"SF Mono",Consolas,"Liberation Mono",monospace;
     }
     *{box-sizing:border-box}
-    html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+    html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+    button,input,select,textarea,summary,a{touch-action:manipulation}
     button,input{font-family:inherit}
 
     .scene{position:relative;width:100%;height:100%;min-height:100svh;isolation:isolate;overflow:hidden;
@@ -63,7 +64,6 @@
     .online{display:flex;align-items:center;gap:6px;color:var(--core)}
     .led{width:6px;height:6px;border-radius:50%;background:var(--core);box-shadow:0 0 10px var(--core);animation:blink 2.4s ease-in-out infinite}
     @keyframes blink{50%{opacity:.35}}
-    .clock{color:var(--amber-hi);opacity:.85}
 
     /* Telemetría lateral (escritorio) */
     .telemetry{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:190px;pointer-events:none;
@@ -99,14 +99,14 @@
       background:conic-gradient(from 0deg,transparent 0 280deg,rgba(245,166,35,.03) 315deg,rgba(245,166,35,.22) 358deg,rgba(255,210,122,.5) 360deg);
       mask-image:radial-gradient(circle,transparent 40%,#000 42%,#000 100%);animation:spin 3.6s linear infinite}
     .scene[data-state="listening"] .reactor .radar{opacity:1}
-    #sphere{position:absolute;inset:0;width:100%;height:100%;z-index:3;touch-action:manipulation;cursor:pointer;outline:none;border-radius:50%}
+    #sphere{position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:auto;touch-action:manipulation;cursor:pointer;border-radius:50%}
     .core-dot{position:absolute;left:50%;top:50%;width:16px;height:16px;transform:translate(-50%,-50%);border-radius:50%;
       background:radial-gradient(circle,#fff 0%,var(--core-hi) 35%,var(--core) 65%,transparent 100%);
       box-shadow:0 0 28px 8px rgba(140,232,255,.55),0 0 90px 22px rgba(140,232,255,.2);z-index:4;transition:transform .08s ease-out}
     .scene[data-state="speaking"] .core-dot{box-shadow:0 0 42px 14px rgba(140,232,255,.75),0 0 130px 34px rgba(245,166,35,.25)}
 
     /* Estado y respuesta */
-    .readout{position:absolute;left:50%;bottom:max(185px,calc(env(safe-area-inset-bottom) + 175px));transform:translateX(-50%);
+    .readout{position:absolute;left:50%;bottom:calc(max(124px,env(safe-area-inset-bottom) + 116px) + var(--kb,0px));transform:translateX(-50%);
       width:min(90vw,660px);text-align:center;z-index:5;pointer-events:none}
     .state{color:var(--amber-hi);font-family:var(--mono);font-size:10px;letter-spacing:.32em;text-transform:uppercase;
       opacity:0;transition:opacity .3s;text-shadow:0 0 16px rgba(245,166,35,.7);display:flex;align-items:center;justify-content:center;gap:9px}
@@ -120,11 +120,16 @@
       box-shadow:0 0 30px rgba(140,232,255,.08),inset 0 0 22px rgba(245,166,35,.04);backdrop-filter:blur(10px);
       color:var(--ink);font-size:clamp(14px,2.2vw,17px);line-height:1.55;text-shadow:0 2px 12px #000;
       opacity:0;transform:translateY(6px);transition:opacity .25s,transform .25s}
-    .response.visible{opacity:.96;transform:translateY(0)}
+    .response.visible{opacity:.96;transform:translateY(0);pointer-events:auto;white-space:pre-line;max-height:28vh}
+    .answer-sources{display:grid;gap:4px;margin-top:8px;text-align:left;font-size:.85em}
+    .answer-sources a{color:var(--core-hi);overflow-wrap:anywhere}
+    .listen-again{margin-top:10px;pointer-events:auto;border:1px solid rgba(140,232,255,.5);border-radius:18px;
+      background:rgba(9,18,30,.92);color:var(--core-hi);font-family:var(--mono);font-size:10px;letter-spacing:.16em;
+      padding:9px 16px;cursor:pointer;box-shadow:0 0 22px rgba(140,232,255,.2)}
     .response::-webkit-scrollbar{width:4px}.response::-webkit-scrollbar-thumb{background:var(--amber-dim);border-radius:2px}
 
     /* Composer y tools */
-    .composer{position:absolute;left:50%;bottom:max(64px,calc(env(safe-area-inset-bottom) + 56px));transform:translateX(-50%);
+    .composer{position:absolute;left:50%;bottom:calc(max(64px,env(safe-area-inset-bottom) + 56px) + var(--kb,0px));transform:translateX(-50%);
       width:min(92vw,600px);display:flex;gap:8px;padding:7px 8px 7px 16px;
       border:1px solid var(--line);border-radius:24px;background:var(--glass);
       box-shadow:0 0 34px rgba(245,166,35,.12),inset 0 0 20px rgba(140,232,255,.04);backdrop-filter:blur(14px);z-index:6}
@@ -135,12 +140,6 @@
       color:#080b10;font-weight:700;font-family:var(--mono);font-size:11px;letter-spacing:.14em;padding:10px 18px;cursor:pointer;
       box-shadow:0 0 18px rgba(245,166,35,.35);transition:transform .15s,box-shadow .15s}
     .send:hover{transform:translateY(-1px);box-shadow:0 0 26px rgba(245,166,35,.6)}
-    .tools{position:absolute;bottom:max(124px,calc(env(safe-area-inset-bottom) + 116px));left:50%;transform:translateX(-50%);
-      display:flex;gap:7px;flex-wrap:wrap;justify-content:center;width:min(92vw,660px);z-index:6}
-    .tools button{background:rgba(9,14,23,.8);border:1px solid rgba(245,166,35,.28);color:var(--amber-hi);
-      padding:7px 13px;border-radius:20px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;
-      cursor:pointer;backdrop-filter:blur(10px);transition:border-color .2s,box-shadow .2s,background .2s}
-    .tools button:hover{border-color:var(--amber);background:rgba(245,166,35,.14);box-shadow:0 0 18px rgba(245,166,35,.25)}
 
     /* Controles inferiores */
     .controls{position:absolute;bottom:max(14px,env(safe-area-inset-bottom));right:max(20px,3vw);display:flex;align-items:center;gap:9px;z-index:7;opacity:.42;transition:opacity .25s}
@@ -172,37 +171,58 @@
       border-radius:10px;color:var(--core-hi);font-family:var(--mono);font-size:10px;letter-spacing:.16em;
       padding:9px;cursor:pointer;transition:all .18s}
     .voice-panel .voice-test:hover{background:rgba(140,232,255,.2);box-shadow:0 0 20px rgba(140,232,255,.25)}
+    .voice-panel{width:min(330px,94vw);max-height:72vh;overflow:auto}
+    .voice-panel h3{margin:8px 0;color:var(--amber-hi);font-size:15px}
+    .voice-panel p,.voice-panel small{color:var(--muted);font-size:12px}
+    .voice-panel details{margin-top:14px}.voice-panel summary{cursor:pointer}
+    .voice-panel label{align-items:center;margin:10px 0}
+    .account-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;font-size:13px;flex-wrap:wrap}
+    .account-row span{flex:1;min-width:104px;color:#c9d6e6}
+    .account-row button{font:12px system-ui;padding:7px 12px;border:1px solid rgba(140,232,255,.35);
+      background:rgba(16,24,38,.9);color:#c9d6e6;border-radius:9px;cursor:pointer;max-width:100%}
+    .account-row button.ghost{border-color:rgba(245,166,35,.4);background:transparent;color:var(--amber-hi)}
+    .account-row button:disabled{opacity:.45;cursor:not-allowed}
+    #appImport p{color:var(--muted);font-size:12px;margin:6px 0}
+    .voice-panel label.app-field{display:grid;justify-content:stretch;gap:5px;margin:10px 0;color:var(--muted);
+      font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+    #appImport input,#appImport select,#appImport textarea{width:100%;background:rgba(6,11,18,.92);
+      border:1px solid rgba(140,232,255,.2);border-radius:8px;color:var(--ink);font:13px system-ui;padding:8px 9px}
+    #appImport textarea{font-family:var(--mono);font-size:11px;resize:vertical}
+    #appImport p+p{margin-top:4px}
+    .app-form button{width:100%;margin-top:6px;padding:9px;border:1px solid rgba(255,210,122,.5);border-radius:10px;
+      background:linear-gradient(135deg,#d99216,#f5b63a);color:#080b10;font-weight:700;font-size:12px;cursor:pointer}
 
     .hidden{display:none!important}
+    @media(hover:none){.controls{opacity:.9}}
     @media(max-width:900px){.telemetry,.link-tag{display:none}.hud-top{padding:0 22px}}
     @media(max-width:640px){
       .scene{height:100dvh;min-height:100svh}
       .brand .name{font-size:11px;letter-spacing:.3em}.brand .sub{display:none}
-      .hud-right .clock{display:none}.hud-right{font-size:9px}
+      .hud-right{font-size:9px}
       .reactor{width:min(92vw,74vh)}
-      .readout{bottom:max(195px,calc(env(safe-area-inset-bottom) + 185px))}
+      .readout{bottom:calc(max(122px,env(safe-area-inset-bottom) + 114px) + var(--kb,0px))}
       .state{font-size:9px;letter-spacing:.2em}
-      .response{width:calc(100vw - 22px);max-height:12vh;font-size:14px;padding:10px 14px;margin-top:8px}
-      .composer{bottom:max(66px,calc(env(safe-area-inset-bottom) + 58px));width:calc(100vw - 20px);padding:6px 6px 6px 12px}
+      .response{width:calc(100vw - 22px);max-height:14vh;font-size:15px;padding:10px 14px;margin-top:8px}
+      .response.visible{max-height:34vh;overscroll-behavior:contain}
+      .composer{bottom:calc(max(66px,env(safe-area-inset-bottom) + 58px) + var(--kb,0px));width:calc(100vw - 20px);padding:6px 6px 6px 12px}
       .composer input{font-size:16px}.send{padding:9px 13px}
-      .tools{bottom:max(124px,calc(env(safe-area-inset-bottom) + 114px));width:calc(100vw - 20px);gap:5px}
-      .tools button{font-size:9px;padding:6px 9px}
       .controls{right:12px;bottom:max(12px,env(safe-area-inset-bottom));gap:7px}
-      .control{width:38px;height:38px;font-size:15px}
-      .voice-panel{right:12px;bottom:max(60px,calc(env(safe-area-inset-bottom) + 52px));width:min(250px,calc(100vw - 24px))}
+      .control{width:44px;height:44px;font-size:16px}
+      .voice-panel{left:12px;right:12px;width:auto;bottom:max(60px,calc(env(safe-area-inset-bottom) + 52px));
+        max-height:min(74vh,560px);border-radius:18px;padding:16px}
       .corner{width:18px;height:18px}
     }
     @media(prefers-reduced-motion:reduce){.ring,.radar,.scene::after,.led{animation:none!important}}
   </style>
 </head>
 <body>
-  <main id="scene" class="scene" data-state="idle" aria-label="Jarvis, asistente inteligente">
+  <main id="scene" class="scene" data-state="idle" data-active="true" aria-label="Jarvis, asistente inteligente">
     <div class="vignette"></div>
     <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
 
     <header class="hud-top">
       <div class="brand"><span class="mark"></span><span class="name">JARVIS</span><span class="sub">// MARK LXXXV</span></div>
-      <div class="hud-right"><span class="online"><i class="led"></i>SISTEMA ACTIVO</span><span id="clock" class="clock">--:--</span></div>
+      <div class="hud-right"><span class="online"><i class="led"></i>ASISTENTE PERSONAL</span></div>
     </header>
 
     <aside class="telemetry left" aria-hidden="true">
@@ -259,18 +279,52 @@
     <div class="readout">
       <div id="state" class="state" aria-live="polite">Toca el reactor para hablar</div>
       <div id="response" class="response" aria-live="polite"></div>
+      <button id="listenAgain" class="listen-again hidden" type="button">🔊 TOCA PARA ESCUCHAR</button>
     </div>
 
-    <form id="composer" class="composer hidden"><input id="message" placeholder="Dime, señor…" autocomplete="off"><button class="send">ENVIAR</button></form>
-    <div id="tools" class="tools hidden">
-      <button id="teach">Enseñarme algo</button><button id="location">Ciudad del tiempo</button>
-      <button id="google">Conectar Google</button><button id="briefing">Tiempo y tareas</button>
-    </div>
-    <input id="googleClientFile" class="hidden" type="file" accept=".json,application/json">
+    <form id="composer" class="composer"><input id="message" aria-label="Mensaje para Jarvis" placeholder="O escríbeme aquí…" autocomplete="off" maxlength="4000"><button class="send">Enviar</button></form>
     <audio id="player" playsinline preload="auto" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></audio>
 
-    <div id="voicePanel" class="voice-panel hidden">
-      <div class="voice-title">Efecto de voz</div>
+    <section id="voicePanel" class="voice-panel hidden" aria-label="Ajustes">
+      <h3>Cuentas conectadas</h3>
+      <div id="accountRows"></div>
+      <p id="accountHint" role="status"></p>
+      <details id="spotifyImport"><summary>Configurar Spotify</summary>
+        <form id="spotifyClientForm">
+          <label>Client ID <input id="spotifyId" required autocomplete="off"></label>
+          <label>Client Secret <input id="spotifySecret" type="password" required autocomplete="off"></label>
+          <button>Guardar cliente</button>
+        </form>
+      </details>
+      <details id="appImport"><summary>Añadir otra aplicación</summary>
+        <p>Registra cualquier app OAuth (Microsoft, GitHub, Notion, Dropbox…) y conéctala desde aquí o con la voz.</p>
+        <label class="app-field">Plantilla
+          <select id="appPreset">
+            <option value="">Personalizada</option>
+            <option value="microsoft">Microsoft 365</option>
+            <option value="github">GitHub</option>
+            <option value="dropbox">Dropbox</option>
+            <option value="notion">Notion</option>
+          </select>
+        </label>
+        <form id="appForm" class="app-form">
+          <label class="app-field">Nombre <input id="appName" required maxlength="40" autocomplete="off" placeholder="Mi aplicación"></label>
+          <label class="app-field">URL de autorización <input id="appAuthorize" required type="url" inputmode="url" autocomplete="off" placeholder="https://…/authorize"></label>
+          <label class="app-field">URL de token <input id="appToken" required type="url" inputmode="url" autocomplete="off" placeholder="https://…/token"></label>
+          <label class="app-field">Alcance <input id="appScope" autocomplete="off" placeholder="scope, opcional"></label>
+          <label class="app-field">Client ID <input id="appId" required autocomplete="off"></label>
+          <label class="app-field">Client Secret <input id="appSecret" type="password" required autocomplete="off"></label>
+          <label class="app-field">Autenticación
+            <select id="appAuth"><option value="body">En el cuerpo</option><option value="basic">Basic</option></select>
+          </label>
+          <label class="app-field">URL de consulta <input id="appQuery" type="url" inputmode="url" autocomplete="off" placeholder="https://api…/me (opcional)"></label>
+          <label class="app-field">Parámetros extra <textarea id="appParams" rows="2" spellcheck="false" placeholder='{"token_access_type":"offline"}'></textarea></label>
+          <button>Guardar aplicación</button>
+        </form>
+      </details>
+      <h3>Voz</h3>
+      <label>Voz inmediata del dispositivo <input id="fastVoice" type="checkbox" checked></label>
+      <details><summary>Efecto de voz de Jarvis</summary>
       <div class="voice-presets">
         <button data-preset="jarvis">Jarvis metálico</button>
         <button data-preset="radio">Radio digital</button>
@@ -279,23 +333,30 @@
       </div>
       <label for="voiceIntensity"><span>INTENSIDAD</span><span id="intensityVal">1.0</span></label>
       <input id="voiceIntensity" type="range" min="0" max="2" step="0.1" value="1">
-      <button id="voiceTest" class="voice-test">PROBAR VOZ</button>
-    </div>
+      <button id="voiceTest" class="voice-test">Probar efecto</button>
+      </details>
+      <p id="memoryInfo"></p>
+      <small id="creator"></small>
+    </section>
 
     <div class="controls">
-      <button id="voiceBtn" class="control" aria-label="Efecto de voz" title="Efecto de voz">♫</button>
-      <button id="keyboard" class="control" aria-label="Escribir" title="Escribir">⌨</button>
-      <button id="mic" class="control" aria-label="Hablar" title="Hablar">◉</button>
+      <button id="voiceBtn" class="control" aria-label="Ajustes" aria-expanded="false" aria-controls="voicePanel" title="Ajustes">⚙</button>
     </div>
     <div id="linkTag" class="link-tag">JARVIS OS · 100% LOCAL</div>
   </main>
+  <script src="/dialogue.js"></script>
   <script>
     const $=id=>document.getElementById(id);
     const scene=$('scene'),canvas=$('sphere'),ctx=canvas.getContext('2d');
-    let width=0,height=0,dpr=1,angle=0,state='idle',active=false,recognition=null,briefing=null;
+    let width=0,height=0,dpr=1,angle=0,state='idle',recognition=null,sending=false,spokenReply=null;
     let audioCtx=null,analyser=null,voiceData=null,mediaSrc=null,currentSource=null,voiceLevel=0,voiceRms=0;
-    let blobUrl=null,isCloud=false,lastDraw=0;
+    let blobUrl=null,isCloud=false,lastDraw=0,audioUnlocked=false,speechRun=0,chatRun=0,pendingPlay=false;
+    const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    const isMobile=isIOS||/Android|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)||navigator.maxTouchPoints>1;
     const player=$('player');
+    let lastAnswer='';
+    // WAV silencioso para desbloquear el reproductor dentro de un toque en móvil
+    const SILENT_WAV=URL.createObjectURL(new Blob([Uint8Array.from(atob('UklGRqQAAABXQVZFZm10IBAAAAABAAEAIlYAAESsAAACABAAZGF0YYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=='),c=>c.charCodeAt(0))],{type:'audio/wav'}));
 
     // Marcas de precisión del anillo exterior
     (()=>{const g=$('ticks'),ns='http://www.w3.org/2000/svg';for(let i=0;i<72;i++){
@@ -309,11 +370,8 @@
     const meter=$('meter');for(let i=0;i<14;i++){meter.appendChild(document.createElement('i'));}
     const meterBars=[...meter.children];
 
-    function clock(){const d=new Date();$('clock').textContent=d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});}
-    clock();setInterval(clock,15000);
-
     const points=[];
-    const count=1900,golden=Math.PI*(3-Math.sqrt(5));
+    const count=isMobile?650:1100,golden=Math.PI*(3-Math.sqrt(5));
     for(let i=0;i<count;i++){
       const y=1-(i/(count-1))*2;
       const ring=Math.sqrt(Math.max(0,1-y*y));
@@ -333,7 +391,10 @@
       requestAnimationFrame(draw);
       if(ts&&ts-lastDraw<32)return;
       lastDraw=ts||0;
-      if(analyser&&(currentSource||!player.paused)){
+      if(isIOS&&!player.paused){
+        voiceRms=.085+.045*Math.abs(Math.sin(Date.now()/115));
+        voiceLevel=Math.min(1,voiceRms*3.6);
+      }else if(analyser&&(currentSource||!player.paused)){
         analyser.getByteTimeDomainData(voiceData);
         let sum=0;for(const v of voiceData){const a=(v-128)/128;sum+=a*a;}
         voiceRms=Math.sqrt(sum/voiceData.length);
@@ -375,9 +436,21 @@
     requestAnimationFrame(draw);
 
     function setState(next,label){state=next;scene.dataset.state=next;$('state').textContent=label;$('telState').textContent=next.toUpperCase();}
-    function reveal(){active=true;scene.dataset.active='true';$('composer').classList.remove('hidden');$('tools').classList.remove('hidden');}
     function showText(text){const box=$('response');box.textContent=text;box.classList.add('visible');}
+    function showAnswer(answer,sources=[],action){
+      const box=$('response'),follow=box.scrollHeight-box.scrollTop-box.clientHeight<24;
+      showText(answer);
+      const links=sources.filter(source=>{try{return new URL(source.url).protocol==='https:'}catch{return false}});
+      const list=document.createElement('div');list.className='answer-sources';
+      if(links.length){const heading=document.createElement('strong');heading.textContent='Fuentes';list.appendChild(heading)}
+      links.forEach(source=>{const link=document.createElement('a');link.href=source.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=source.title||source.url;list.appendChild(link)});
+      if(action){const link=document.createElement('a');link.href=action.url;link.textContent=action.label;list.appendChild(link);}
+      if(list.childElementCount)$('response').appendChild(list);
+      if(follow)box.scrollTop=box.scrollHeight;
+    }
 
+    // En móvil evitamos createMediaElementSource (rompe el audio en iOS/Android),
+    // pero sí creamos AudioContext para reproducir por buffer (funciona aunque el play() llegue tras un await).
     function ensureAudio(){
       try{
         if(!audioCtx){
@@ -387,138 +460,332 @@
           analyser=audioCtx.createAnalyser();analyser.fftSize=256;
           analyser.connect(audioCtx.destination);
           voiceData=new Uint8Array(analyser.frequencyBinCount);
-          if(!mediaSrc){
+          if(!isMobile && !mediaSrc){
             mediaSrc=audioCtx.createMediaElementSource(player);
             mediaSrc.connect(analyser);
           }
         }
-        if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});
+        if(audioCtx.state==='suspended') audioCtx.resume().catch(()=>{});
       }catch{}
     }
-    // iOS exige desbloquear el audio dentro de un gesto del usuario
-    ['pointerdown','touchstart','click','keydown'].forEach(ev=>document.addEventListener(ev,ensureAudio,{passive:true}));
+    function primeAudioPlayback(){
+      // Desbloquea el <audio> dentro de un gesto del usuario (móvil). No interrumpe una respuesta real.
+      if(player.src && player.src!==SILENT_WAV && !player.paused && !player.ended) return;
+      try{
+        player.muted=false;
+        player.volume=1;
+        if(player.src!==SILENT_WAV){ player.src=SILENT_WAV; }
+        const p=player.play();
+        if(p&&p.then) p.then(()=>{ if(player.src===SILENT_WAV){ try{player.pause(); player.currentTime=0;}catch{} } audioUnlocked=true; }).catch(()=>{});
+        else audioUnlocked=true;
+      }catch{}
+    }
+    function unlockAudio(){
+      ensureAudio();
+      if(!audioUnlocked) primeAudioPlayback();
+      // Si había una respuesta pendiente de toque, reintentar reproducirla en este gesto.
+      if(pendingPlay && blobUrl && player.src===blobUrl){
+        const p=player.play();
+        if(p&&p.then) p.then(()=>{ pendingPlay=false; $('listenAgain').classList.add('hidden'); setState('speaking','Respondiendo, señor'); }).catch(()=>{});
+      }
+      if('speechSynthesis'in window && !audioUnlocked){try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u);}catch{}}
+    }
+    ['pointerdown','touchstart','click','keydown'].forEach(ev=>document.addEventListener(ev,unlockAudio,{passive:true}));
+    $('listenAgain').onclick=()=>{unlockAudio();if(!blobUrl){if(lastAnswer)speak(lastAnswer);return}setState('speaking','Respondiendo');$('listenAgain').classList.add('hidden');player.play().catch(()=>{setState('idle','Toca para escuchar');$('listenAgain').classList.remove('hidden')})};
     function stopVoice(){
+      speechRun++;
+      if(spokenReply){spokenReply.cancel();spokenReply=null}
+      pendingPlay=false;
+      player.onended=null;player.onerror=null;player.onplaying=null;
       if(currentSource){try{currentSource.stop()}catch{}try{currentSource.disconnect()}catch{}currentSource=null;}
       try{player.pause();player.removeAttribute('src');player.load()}catch{}
       if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}
+      $('listenAgain').classList.add('hidden');
       voiceLevel=0;voiceRms=0;
       if('speechSynthesis'in window)speechSynthesis.cancel();
     }
-    function fallbackSpeak(text){
-      if(!('speechSynthesis'in window)){setState('idle','Listo, señor');return;}
+    function fallbackSpeak(text,run,onPlay){
+      if(run!==speechRun)return;
+      if(!('speechSynthesis'in window)){onPlay();setState('idle','Listo');return;}
       const u=new SpeechSynthesisUtterance(text);u.lang='es-ES';u.rate=.96;
       const voices=speechSynthesis.getVoices();u.voice=voices.find(v=>/pablo|alvaro/i.test(v.name))||voices.find(v=>/^es(-|_)(ES|GB)/i.test(v.lang))||voices.find(v=>/^es/i.test(v.lang))||null;
-      u.onstart=()=>setState('speaking','Respondiendo, señor');u.onend=()=>setState('idle','Listo, señor');u.onerror=()=>setState('idle','Listo, señor');speechSynthesis.speak(u);
+      u.onstart=()=>{if(run===speechRun){onPlay();setState('speaking','Respondiendo')}};u.onend=u.onerror=()=>{if(run===speechRun){onPlay();setState('idle','Listo')}};speechSynthesis.speak(u);
     }
-    async function speak(text){
+    async function playBuffer(buf, run, onPlay){
+      if(!audioCtx) throw Error('No AudioContext');
+      if(audioCtx.state==='suspended') await audioCtx.resume().catch(()=>{});
+      if(audioCtx.state!=='running') throw Error('AudioContext no activo');
+      const audioBuf = await new Promise((resolve,reject)=>{
+        const copy = buf.slice(0);
+        const p = audioCtx.decodeAudioData(copy, resolve, reject);
+        if(p && p.then) p.then(resolve).catch(reject);
+      });
+      if(run!==speechRun) return;
+      if(currentSource){ try{currentSource.stop()}catch{} try{currentSource.disconnect()}catch{} currentSource=null; }
+      const src = audioCtx.createBufferSource();
+      src.buffer = audioBuf;
+      src.connect(analyser || audioCtx.destination);
+      currentSource = src;
+      setState('speaking','Respondiendo, señor');
+      await new Promise((resolve)=>{
+        src.onended = ()=>{ if(currentSource===src) currentSource=null; resolve(); };
+        try{ src.start(0);onPlay(); }catch(e){ if(currentSource===src) currentSource=null; resolve(); }
+      });
+      if(run!==speechRun) return;
+      voiceLevel=0; setState('idle','Listo, señor');
+    }
+
+    async function speak(text,onPlay=()=>{}){
       stopVoice();
+      const run=speechRun;
       setState('thinking','Preparando voz, señor…');
       try{
-        let r=null;
-        for(let attempt=0;attempt<2;attempt++){
-          r=await fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});
-          if(r.ok)break;
-          if(attempt===0){setState('thinking','Despertando voz, señor…');await new Promise(res=>setTimeout(res,900));}
-        }
+        const r=await fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text}),
+          signal:window.AbortSignal?.timeout?.(30000)});
+        if(run!==speechRun)return;
         if(!r.ok)throw Error('Voz no disponible');
         const buf=await r.arrayBuffer();
-        ensureAudio();
+        if(run!==speechRun)return;
+
+        // En móvil reproducimos por WebAudio (AudioBufferSourceNode): no depende del gesto tras el await.
+        if(isMobile && audioCtx){
+          try{ await playBuffer(buf, run, onPlay); pendingPlay=false; return; }catch(e){ /* fallback a <audio> */ }
+        }
+
         blobUrl=URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
+        player.muted=false; player.volume=1;
         player.src=blobUrl;
-        player.onended=()=>{if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}voiceLevel=0;setState('idle','Listo, señor');};
-        player.onerror=()=>{if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}fallbackSpeak(text);};
+        player.load();
+        player.onended=()=>{if(run!==speechRun)return;pendingPlay=false;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}voiceLevel=0;setState('idle','Listo, señor');};
+        player.onplaying=()=>{if(run===speechRun)onPlay()};
+        player.onerror=()=>{if(run!==speechRun)return;pendingPlay=false;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}fallbackSpeak(text,run,onPlay);};
         setState('speaking','Respondiendo, señor');
-        await player.play();
-      }catch{fallbackSpeak(text)}
+        try{
+          const p=player.play();
+          if(p&&p.then) await p;
+          pendingPlay=false;
+        }
+        catch{
+          if(run!==speechRun)return;
+          // Si el navegador bloquea play() fuera de gesto: queda pendiente y suena al siguiente toque.
+          pendingPlay=true;
+          onPlay();
+          setState('idle','Toca para escuchar, señor');
+          $('listenAgain').classList.remove('hidden');
+        }
+      }catch{fallbackSpeak(text,run,onPlay)}
     }
+
     async function api(url,options={}){
-      const fetchOnce=async()=>{
-        const r=await fetch(url,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});
-        const data=await r.json().catch(()=>({error:'Respuesta no válida del servidor'}));
-        if(!r.ok){const e=Error(data.error||'No se pudo completar la solicitud.');e.status=r.status;throw e;}
-        return data;
-      };
-      try{return await fetchOnce()}
-      catch(e){
-        // En el plan gratis el servidor puede estar despertando: reintenta una vez
-        if(e.status===401||e.status===429||e.status===400)throw e;
-        setState('thinking','Despertando sistema, señor…');
-        await new Promise(r=>setTimeout(r,900));
-        return await fetchOnce();
-      }
+      const r=await fetch(url,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});
+      const data=await r.json();
+      if(!r.ok)throw Error(data.error||'No se pudo completar la solicitud.');
+      return data;
+    }
+    function validAction(action){
+      if(action?.type==='connect' && /^\/api\/[a-z0-9][a-z0-9-]*\/connect$/.test(action.url))return action;
+      if(action?.type==='open' && /^https:\/\//.test(action.url))return action;
+      return null;
     }
     async function send(text){
-      if(!text.trim())return;reveal();ensureAudio();$('message').value='';showText('');setState('thinking','Pensando, señor');
-      try{const data=await api('/api/chat',{method:'POST',body:JSON.stringify({text:text.trim()})});showText(data.answer);speak(data.answer)}
-      catch(error){const message=`Señor, ${error.message}`;showText(message);speak(message)}
+      if(!text.trim()||sending)return;
+      sending=true;
+      const run=++chatRun;
+      stopVoice();ensureAudio();
+      $('composer').querySelector('button').disabled=true;
+      $('message').value='';$('response').classList.remove('visible');setState('thinking','Pensando…');
+      let data={},action=null,streamed='';
+      const render=value=>{if(run===chatRun)showAnswer(value,data.sources,action)};
+      const fast=$('fastVoice').checked && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+      if(fast){
+        spokenReply=new SpokenReply(render,()=>setState('speaking','Respondiendo'),()=>{
+          setState('idle','Toca el reactor para hablar');
+          if(spokenReply?.silent&&!spokenReply.spoke&&data.answer)speak(data.answer);
+        });
+      }
+      try{
+        data=await readDialogue(text.trim(),delta=>{streamed+=delta;if(spokenReply)spokenReply.add(delta);else render(streamed)});
+        action=validAction(data.action);
+        lastAnswer=data.answer;
+        if(spokenReply)spokenReply.finish(data.answer);
+        else speak(data.answer,()=>render(data.answer));
+        if(action?.navigate){render(data.answer);window.location.assign(action.url)}
+      }catch(error){
+        stopVoice();
+        const message=error instanceof TypeError?'Se perdió la conexión con Jarvis. Comprueba el estado antes de repetir la orden.':error.message;
+        showText(message);setState('idle','Listo');
+      }finally{sending=false;$('composer').querySelector('button').disabled=false}
     }
     $('composer').onsubmit=e=>{e.preventDefault();ensureAudio();send($('message').value)};
 
     const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+    function browserMic(active){
+      if(status?.cloud===false&&status.canConnect)
+        api('/api/microphone',{method:'POST',body:JSON.stringify({active})}).catch(()=>{});
+    }
     function listen(){
-      reveal();ensureAudio();
+      if(sending||recognition)return;
+      stopVoice();ensureAudio();
+      $('response').classList.remove('visible');
       if(!Recognition){setState('idle','Pulsa el micrófono del teclado, señor');$('message').focus();return}
-      if(recognition)return;
-      recognition=new Recognition();recognition.lang='es-ES';recognition.interimResults=false;recognition.maxAlternatives=1;
-      recognition.onstart=()=>setState('listening','Te escucho, señor');
-      recognition.onresult=e=>{const t=e.results[0][0].transcript;recognition=null;send(t)};
-      recognition.onerror=e=>{recognition=null;setState('idle',e.error==='not-allowed'?'Permite el micrófono en Safari, señor':'Pulsa el micrófono del teclado, señor');$('message').focus()};
-      recognition.onend=()=>{recognition=null;if(state==='listening')setState('idle','Listo, señor');};
-      try{recognition.start()}catch{recognition=null;setState('idle','Pulsa el micrófono del teclado, señor');$('message').focus()}
+      const rec=new Recognition();recognition=rec;rec.lang='es-ES';rec.interimResults=false;rec.maxAlternatives=1;
+      rec.onstart=()=>{browserMic(true);setState('listening','Te escucho')};
+      rec.onresult=e=>{rec.onresult=null;try{rec.stop()}catch{};send(e.results[e.resultIndex][0].transcript)};
+      rec.onerror=e=>{setState('idle',e.error==='not-allowed'?'Permite el micrófono en el navegador':'Puedes dictar con el teclado');$('message').focus()};
+      rec.onend=()=>{browserMic(false);if(recognition===rec)recognition=null;if(state==='listening')setState('idle','Listo');};
+      try{rec.start()}catch{recognition=null;setState('idle','Puedes dictar con el teclado');$('message').focus()}
     }
     canvas.addEventListener('click',listen);
     canvas.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();listen()}});
-    $('mic').onclick=listen;$('keyboard').onclick=()=>{reveal();$('message').focus();setState('idle','Escriba su mensaje, señor')};
 
     const voicePanel=$('voicePanel'),voiceButtons=[...document.querySelectorAll('.voice-presets button')];
     const presetTel={jarvis:'JARVIS v2',radio:'RADIO DSP',deep:'DEEP BOT',natural:'SIN EFECTO'};
-    async function syncVoicePanel(){
-      try{
-        const v=await api('/api/voice');
+    function showVoice(v){
         voiceButtons.forEach(b=>b.classList.toggle('selected',b.dataset.preset===v.preset));
         $('voiceIntensity').value=v.intensity;
         $('intensityVal').textContent=Number(v.intensity).toFixed(1);
         $('telVoice').textContent=presetTel[v.preset]||'JARVIS v2';
-      }catch{}
     }
-    $('voiceBtn').onclick=()=>{voicePanel.classList.toggle('hidden');$('voiceBtn').classList.toggle('active',!voicePanel.classList.contains('hidden'));if(!voicePanel.classList.contains('hidden'))syncVoicePanel()};
-    voiceButtons.forEach(b=>b.onclick=async()=>{
-      try{await api('/api/voice',{method:'POST',body:JSON.stringify({preset:b.dataset.preset})});await syncVoicePanel();speak('Buenos días, señor. Soy Jarvis, su asistente personal.')}
+    try{$('fastVoice').checked=localStorage.getItem('jarvis-fast-voice')!=='off'}catch{}
+    $('fastVoice').onchange=()=>{try{localStorage.setItem('jarvis-fast-voice',$('fastVoice').checked?'on':'off')}catch{}};
+    let status;
+    async function refreshStatus(){
+      status=await api('/api/status');
+      isCloud=Boolean(status.cloud);
+      showVoice(status.voice);
+      $('telLink').textContent=isCloud?'NUBE 24/7':'LOCAL';
+      $('telModel').textContent=status.model.toUpperCase().slice(0,16);
+      $('telMem').textContent=status.turns+' TURNOS';
+      $('linkTag').textContent=isCloud?'JARVIS OS · NUBE 24/7':'JARVIS OS · PC';
+      $('memoryInfo').textContent=`Historial: ${status.turns} de 100 intercambios. Di «borra el historial» para olvidarlos.`;
+      $('creator').textContent='Creado por '+status.creator;
+      renderAccounts();
+      $('spotifyImport').hidden=!status.canConnect;
+      $('appImport').hidden=!status.canConnect;
+      $('accountHint').textContent=status.canConnect?'':'Gestiona las cuentas desde el PC.';
+    }
+    function renderAccounts(){
+      const rows=$('accountRows');rows.textContent='';
+      for(const app of (status&&status.providers)||[]){
+        const row=document.createElement('div');row.className='account-row';
+        const label=document.createElement('span');
+        label.textContent=app.name+(app.connected?' · conectado':' · sin conectar');
+        const button=document.createElement('button');button.type='button';
+        button.textContent=app.connected?'Desvincular':'Conectar';
+        button.disabled=!status.canConnect;
+        button.onclick=()=>toggleAccount(app.id);
+        row.append(label,button);
+        if(app.id!=='spotify'){
+          const forget=document.createElement('button');forget.type='button';forget.className='ghost';
+          forget.textContent='Quitar';forget.disabled=!status.canConnect;
+          forget.onclick=()=>forgetApp(app.id);
+          row.append(forget);
+        }
+        rows.append(row);
+      }
+    }
+    async function toggleAccount(id){
+      try{
+        if(!status)await refreshStatus();
+        const app=(status.providers||[]).find(item=>item.id===id);
+        if(!app)throw Error('Esa aplicación ya no está configurada.');
+        if(app.connected){
+          await api(`/api/${id}/disconnect`,{method:'POST',body:'{}'});
+          await refreshStatus();$('accountHint').textContent=`${app.name} desconectada.`;
+        }else if(app.client){location.assign(`/api/${id}/connect`)}
+        else{$('accountHint').textContent=`Guarda el Client ID y el Client Secret de ${app.name}.`;$('spotifyImport').open=true}
+      }catch(error){$('accountHint').textContent=error.message}
+    }
+    async function forgetApp(id){
+      try{
+        await api('/api/apps',{method:'POST',body:JSON.stringify({action:'remove',id})});
+        await refreshStatus();$('accountHint').textContent='Aplicación eliminada.';
+      }catch(error){$('accountHint').textContent=error.message}
+    }
+    function toggleSettings(open){
+      voicePanel.classList.toggle('hidden',!open);
+      $('voiceBtn').setAttribute('aria-expanded',String(open));
+      if(open)refreshStatus().catch(e=>{$('accountHint').textContent=e.message});
+    }
+    $('voiceBtn').onclick=()=>toggleSettings(voicePanel.classList.contains('hidden'));
+    document.addEventListener('keydown',e=>{if(e.key==='Escape')toggleSettings(false)});
+    // Al tocar fuera del panel se cierra (en móvil no hay tecla Escape).
+    document.addEventListener('pointerdown',e=>{
+      if(voicePanel.classList.contains('hidden'))return;
+      if(voicePanel.contains(e.target)||$('voiceBtn').contains(e.target))return;
+      toggleSettings(false);
+    });
+    // El teclado del móvil no debe tapar el cuadro de texto: se compensa con el hueco real.
+    if(window.visualViewport){
+      const fit=()=>{
+        const gap=Math.max(0,window.innerHeight-window.visualViewport.height-window.visualViewport.offsetTop);
+        document.documentElement.style.setProperty('--kb',gap+'px');
+      };
+      visualViewport.addEventListener('resize',fit,{passive:true});
+      visualViewport.addEventListener('scroll',fit,{passive:true});
+      fit();
+    }
+    voiceButtons.forEach(b=>b.onclick=async()=>{ensureAudio();
+      try{showVoice(await api('/api/voice',{method:'POST',body:JSON.stringify({preset:b.dataset.preset})}));$('fastVoice').checked=false;$('fastVoice').onchange();speak('Soy Jarvis, tu asistente personal.')}
       catch(error){showText(`Señor, ${error.message}`)}
     });
     $('voiceIntensity').oninput=e=>{$('intensityVal').textContent=Number(e.target.value).toFixed(1)};
     $('voiceIntensity').onchange=async e=>{try{await api('/api/voice',{method:'POST',body:JSON.stringify({intensity:Number(e.target.value)})})}catch{}};
-    $('voiceTest').onclick=()=>speak('Buenos días, señor. Soy Jarvis, su asistente personal.');
-
-    $('teach').onclick=async()=>{const fact=prompt('¿Qué quieres que recuerde, señor?');if(!fact?.trim())return;try{await api('/api/teach',{method:'POST',body:JSON.stringify({fact:fact.trim()})});const text=`Lo recordaré, señor: ${fact.trim()}`;showText(text);speak(text)}catch(error){showText(`Señor, ${error.message}`)}};
-    $('location').onclick=async()=>{const location=prompt('¿En qué ciudad consulto el tiempo?',briefing?.location||'Málaga, España');if(!location?.trim())return;try{await api('/api/location',{method:'POST',body:JSON.stringify({location:location.trim()})});briefing=await api('/api/briefing');const text=`Señor, ${briefing.weather}`;showText(text);speak(text)}catch(error){showText(`Señor, ${error.message}`)}};
-    $('google').onclick=async()=>{try{const status=await api('/api/status');if(status.googleClient)location.href='/api/google/connect';else{$('googleClientFile').click()}}catch(error){showText(`Señor, ${error.message}`)}};
-    $('googleClientFile').onchange=async e=>{const file=e.target.files?.[0];if(!file)return;try{const client=JSON.parse(await file.text());await api('/api/google/client',{method:'POST',body:JSON.stringify(client)});if(location.hostname==='localhost'||location.hostname==='127.0.0.1')location.href='/api/google/connect';else{const text='Cliente de Google guardado, señor. Abre Jarvis en el ordenador y pulsa Conectar Google para autorizar tu cuenta.';showText(text);speak(text)}}catch(error){showText(`Señor, no pude leer ese archivo OAuth: ${error.message}`)}e.target.value=''};
-    $('briefing').onclick=async()=>{setState('thinking','Consultando, señor');try{briefing=await api('/api/briefing');const text=`Señor. ${briefing.weather} ${briefing.tasks}`;showText(text);speak(text)}catch(error){showText(`Señor, ${error.message}`);setState('idle','Listo, señor')}};
-    api('/api/briefing').then(data=>{briefing=data}).catch(()=>{});
-    api('/api/status').then(s=>{
-      isCloud=Boolean(s.cloud);
-      $('telLink').textContent=s.cloud?'NUBE 24/7':'LOCAL';
-      $('telModel').textContent=(s.model||'QWEN 2.5').toUpperCase().slice(0,12);
-      $('telMem').textContent=(s.memories||0)+' DATOS';
-      $('linkTag').textContent=s.cloud?'JARVIS OS · NUBE 24/7':'JARVIS OS · 100% LOCAL';
-      // El sondeo de actividad solo existe en el PC local; en la nube saturaría el servidor
-      if(!isCloud)setInterval(localActivity,1000);
+    $('voiceTest').onclick=()=>{ensureAudio();speak('Soy Jarvis, tu asistente personal.')};
+    $('spotifyClientForm').onsubmit=async e=>{
+      e.preventDefault();
+      try{
+        const client={client_id:$('spotifyId').value.trim(),client_secret:$('spotifySecret').value.trim()};
+        await api('/api/spotify/client',{method:'POST',body:JSON.stringify(client)});
+        e.target.reset();await refreshStatus();
+        $('spotifyImport').open=false;$('accountHint').textContent='Cliente guardado. Ya puedes conectar Spotify.';
+      }catch(error){$('accountHint').textContent=error.message}
+    };
+    const APP_PRESETS={
+      microsoft:{name:'Microsoft 365',authorize:'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
+        token:'https://login.microsoftonline.com/common/oauth2/v2.0/token',
+        scope:'offline_access Mail.Read Calendar.Read Tasks.Read',auth:'body'},
+      github:{name:'GitHub',authorize:'https://github.com/login/oauth/authorize',
+        token:'https://github.com/login/oauth/access_token',scope:'read:user user:email',auth:'basic'},
+      dropbox:{name:'Dropbox',authorize:'https://www.dropbox.com/oauth2/authorize',
+        token:'https://api.dropboxapi.com/oauth2/token',scope:'',auth:'body',params:'{"token_access_type":"offline"}'},
+      notion:{name:'Notion',authorize:'https://api.notion.com/v1/oauth/authorize',
+        token:'https://api.notion.com/v1/oauth/token',scope:'',auth:'basic'}
+    };
+    $('appPreset').onchange=()=>{
+      const preset=APP_PRESETS[$('appPreset').value];if(!preset)return;
+      $('appName').value=preset.name;$('appAuthorize').value=preset.authorize;$('appToken').value=preset.token;
+      $('appScope').value=preset.scope;$('appAuth').value=preset.auth;$('appParams').value=preset.params||'';
+    };
+    $('appForm').onsubmit=async e=>{
+      e.preventDefault();
+      try{
+        const payload={name:$('appName').value.trim(),authorize:$('appAuthorize').value.trim(),
+          token:$('appToken').value.trim(),scope:$('appScope').value.trim(),
+          client_id:$('appId').value.trim(),client_secret:$('appSecret').value.trim(),
+          auth:$('appAuth').value,query:$('appQuery').value.trim(),params:$('appParams').value.trim()};
+        const saved=await api('/api/apps',{method:'POST',body:JSON.stringify(payload)});
+        e.target.reset();$('appPreset').value='';$('appImport').open=false;
+        await refreshStatus();$('accountHint').textContent=`${saved.name} guardada. Ya puedes conectarla.`;
+      }catch(error){$('accountHint').textContent=error.message}
+    };
+    refreshStatus().then(()=>{
+      if(!isCloud){
+        if('EventSource'in window){
+          const events=new EventSource('/api/activity/stream');
+          events.onmessage=e=>localActivity(JSON.parse(e.data));
+        }else setInterval(()=>api('/api/activity').then(localActivity).catch(()=>{}),1000);
+      }
+      if(new URLSearchParams(location.search).has('ajustes'))toggleSettings(true);
     }).catch(()=>{});
-    syncVoicePanel();
 
     let remoteState='idle';
-    async function localActivity(){
-      try{
-        const remote=(await api('/api/activity')).state;
-        if(remote!=='idle'){
-          remoteState=remote;
-          if(state==='idle'||state===remote)setState(remote,remote==='listening'?'Te escucho, señor':remote==='thinking'?'Pensando, señor':'Respondiendo, señor');
-        }else if(remoteState!=='idle'){
-          const was=remoteState;remoteState='idle';
-          if(state===was)setState('idle','Listo, señor');
-        }
-      }catch{}
+    function localActivity(activity){
+      if(sending||recognition||(state!=='idle'&&state!==remoteState))return;
+      remoteState=activity.state;
+      if(remoteState==='speaking'&&activity.text)showText(activity.text);
+      const labels={listening:'Te escucho',thinking:'Pensando…',speaking:'Respondiendo',idle:'Toca el reactor para hablar'};
+      setState(remoteState,labels[remoteState]);
     }
     if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
   </script>

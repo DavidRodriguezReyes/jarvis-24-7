@@ -1,18 +1,4 @@
-"""Jarvis Cloud: servidor 24/7 para el iPhone, con voz neural + efecto Jarvis metálico.
-
-Variables de entorno:
-  JARVIS_PIN           PIN de acceso (si falta, se genera uno y se muestra en el log)
-  JARVIS_SECRET        Clave de sesión (recomendable en producción)
-  JARVIS_PUBLIC_URL    URL pública, p. ej. https://jarvis-xxxx.onrender.com
-  JARVIS_DATA_DIR      Carpeta de configuración (por defecto ./cloud/data)
-  GEMINI_API_KEY       Clave de Google AI Studio
-  GEMINI_MODEL         gemini-3.5-flash-lite (por defecto, con fallback a 3.1-flash-lite)
-  OPENAI_API_KEY       Clave OpenAI / Groq / OpenRouter
-  OPENAI_BASE_URL      https://api.openai.com/v1 (o https://api.groq.com/openai/v1)
-  OPENAI_MODEL         gpt-4o-mini (por defecto)
-  EDGE_VOICE           es-ES-AlvaroNeural (por defecto)
-  GOOGLE_CLIENT_JSON   JSON OAuth de Google como cadena (opcional)
-"""
+"""Jarvis Cloud: interfaz privada, voz neural y asistente compartido con Windows."""
 
 import asyncio
 import hashlib
@@ -22,598 +8,287 @@ import json
 import os
 import secrets
 import subprocess
+import sys
 import tempfile
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
+from contextlib import closing
+from functools import lru_cache
+from pathlib import Path
 
-from flask import Flask, Response, jsonify, redirect, request, send_file, session
+from flask import Flask, Response, jsonify, redirect, request, send_from_directory, session
+from markupsafe import escape
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-spec = importlib.util.spec_from_file_location("jarvis_voice", os.path.join(ROOT, "jarvis-voice.py"))
-jarvis_voice = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(jarvis_voice)  # mismo DSP que la versión local
+ROOT = Path(__file__).resolve().parents[1]
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT))
+from cloud.accounts import AssistantError, SLUG, callback_path, open_store, set_value, setting
+from cloud.assistant import PRESETS, run
+from cloud.conversation import model_names
 
-DATA_DIR = os.environ.get("JARVIS_DATA_DIR") or os.path.join(os.path.dirname(__file__), "data")
-UI_DIR = os.path.join(ROOT, "jarvis-web")
-CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
-CLIENT_PATH = os.path.join(DATA_DIR, "google-client.json")
-PRESETS = sorted(jarvis_voice.PRESETS)
-VOICE_PRESETS = ["jarvis", "radio", "deep", "natural"]
-os.makedirs(DATA_DIR, exist_ok=True)
+DATA_DIR = Path(os.getenv("JARVIS_DATA_DIR") or Path(__file__).parent / "data")
+UI_DIR = ROOT / "jarvis-web"
+VOICE_CACHE = DATA_DIR / "voice-cache"
+VOICE_CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
 
-PIN = os.environ.get("JARVIS_PIN") or "".join(str(secrets.randbelow(10)) for _ in range(6))
-if not os.environ.get("JARVIS_PIN"):
+
+def installation_value(key, generate):
+    with closing(open_store(DATA_DIR)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        value = setting(db, key)
+        if not value:
+            value = generate()
+            set_value(db, key, value)
+        return value
+
+
+PIN = os.getenv("JARVIS_PIN") or installation_value("pin", lambda: f"{secrets.randbelow(1000000):06d}")
+if not os.getenv("JARVIS_PIN"):
     print(f"[JARVIS] PIN generado: {PIN}", flush=True)
-PIN_HASH = hashlib.sha256(PIN.encode()).hexdigest()
-
+PIN_HASH = hashlib.sha256(PIN.encode()).digest()
 app = Flask(__name__, static_folder=None)
-app.secret_key = os.environ.get("JARVIS_SECRET") or secrets.token_hex(32)
-app.config.update(
-    SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SAMESITE="Lax",
-    SESSION_COOKIE_SECURE=os.environ.get("JARVIS_PUBLIC_URL", "").startswith("https://"),
-    MAX_CONTENT_LENGTH=2 * 1024 * 1024,
-)
+app.secret_key = os.getenv("JARVIS_SECRET") or installation_value("session_secret", lambda: secrets.token_hex(32))
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+                  SESSION_COOKIE_SECURE=os.getenv("JARVIS_PUBLIC_URL", "").startswith("https://"),
+                  MAX_CONTENT_LENGTH=2 * 1024 * 1024)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
-VOICE_CACHE = os.path.join(DATA_DIR, "voice-cache")
-os.makedirs(VOICE_CACHE, exist_ok=True)
-
 ATTEMPTS = {}
 
 
-def load_config():
-    try:
-        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-    except Exception:
-        cfg = {}
-    cfg.setdefault("memories", [])
-    cfg.setdefault("google", None)
-    cfg.setdefault("location", "Málaga, España")
-    voice = cfg.get("voice") or {}
-    if voice.get("preset") not in VOICE_PRESETS:
-        voice = {"preset": "jarvis", "intensity": 1.0}
-    try:
-        voice["intensity"] = min(2.0, max(0.0, float(voice.get("intensity", 1.0))))
-    except (TypeError, ValueError):
-        voice["intensity"] = 1.0
-    cfg["voice"] = voice
-    return cfg
+def result(op, args=None):
+    with closing(run(DATA_DIR, op, args or {})) as items:
+        return next(items)
 
 
-def save_config(cfg):
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
+def body():
+    value = request.get_json(silent=True)
+    if not isinstance(value, dict):
+        raise AssistantError("Se requiere un objeto JSON.")
+    return value
 
 
-def public_url():
-    return (os.environ.get("JARVIS_PUBLIC_URL") or request.host_url.rstrip("/")).rstrip("/")
+@app.errorhandler(AssistantError)
+def request_error(error):
+    return jsonify(error=str(error)), error.status
 
 
-def http_json(url, method="GET", data=None, headers=None, timeout=30):
-    body = json.dumps(data).encode("utf-8") if data is not None else None
-    hdrs = {"Content-Type": "application/json", **(headers or {})}
-    req = urllib.request.Request(url, data=body, headers=hdrs, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", errors="replace")
-        try:
-            detail = json.loads(detail).get("error", {}).get("message", detail)
-        except Exception:
-            pass
-        raise RuntimeError(f"Error del servicio de IA: {detail[:300]}") from e
-
-
-def google_client():
-    env_json = os.environ.get("GOOGLE_CLIENT_JSON")
-    if env_json:
-        try:
-            raw = json.loads(env_json)
-            return raw.get("installed") or raw.get("web") or raw
-        except Exception:
-            pass
-    try:
-        with open(CLIENT_PATH, "r", encoding="utf-8") as f:
-            raw = json.load(f)
-            return raw.get("installed") or raw.get("web") or raw
-    except Exception:
+@app.before_request
+def require_pin():
+    if request.path in ("/", "/health", "/manifest.webmanifest", "/icon.svg", "/icon-192.png",
+                        "/icon-512.png", "/sw.js", "/dialogue.js", "/api/session", "/api/login"):
         return None
-
-
-def google_token(cfg):
-    token = cfg.get("google") or {}
-    if not token.get("refresh_token"):
-        raise RuntimeError("Primero conecta tu cuenta de Google desde Ajustes.")
-    if token.get("expires_at", 0) > time.time() + 60:
-        return token["access_token"]
-    client = google_client()
-    if not client:
-        raise RuntimeError("No hay cliente OAuth de Google configurado.")
-    form = urllib.parse.urlencode({
-        "client_id": client["client_id"], "client_secret": client["client_secret"],
-        "refresh_token": token["refresh_token"], "grant_type": "refresh_token",
-    }).encode()
-    req = urllib.request.Request("https://oauth2.googleapis.com/token", data=form,
-                                 headers={"Content-Type": "application/x-www-form-urlencoded"})
-    with urllib.request.urlopen(req, timeout=20) as response:
-        data = json.loads(response.read().decode())
-    cfg["google"].update(access_token=data["access_token"],
-                         expires_at=time.time() + data.get("expires_in", 3600))
-    save_config(cfg)
-    return data["access_token"]
-
-
-def google_api(cfg, url):
-    token = google_token(cfg)
-    data = http_json(url, headers={"Authorization": f"Bearer {token}"})
-    return data
-
-
-def google_context(cfg, text):
-    lower = text.lower()
-    if not cfg.get("google"):
-        return None
-    if re_word(lower, r"correo|email|gmail|mensaje"):
-        q = "is:unread" if re_word(lower, r"no leído|sin leer") else "newer_than:14d"
-        params = urllib.parse.urlencode({"maxResults": 5, "q": q})
-        list_ = google_api(cfg, f"https://gmail.googleapis.com/gmail/v1/users/me/messages?{params}")
-        msgs = [google_api(cfg, f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{m['id']}?format=metadata&metadataHeaders=From&metadataHeaders=Subject")
-                for m in (list_.get("messages") or [])[:5]]
-        return "Correos recientes: " + json.dumps([{"snippet": m.get("snippet"), "headers": m.get("payload", {}).get("headers")} for m in msgs], ensure_ascii=False)
-    if re_word(lower, r"calendario|calendar|evento|agenda|cita"):
-        now = time.time()
-        params = urllib.parse.urlencode({
-            "maxResults": 15, "orderBy": "startTime", "singleEvents": "true",
-            "timeMin": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
-            "timeMax": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + 14 * 86400)),
-        })
-        data = google_api(cfg, f"https://www.googleapis.com/calendar/v3/calendars/primary/events?{params}")
-        return "Eventos próximos: " + json.dumps([{"summary": e.get("summary"), "start": (e.get("start") or {}).get("dateTime") or (e.get("start") or {}).get("date")} for e in data.get("items", [])], ensure_ascii=False)
-    if re_word(lower, r"recordatorio|tarea|pendiente|tasks"):
-        return tasks_for_today(cfg)["text"]
+    if not session.get("auth"):
+        return jsonify(error="Desbloquea Jarvis con tu PIN."), 401
     return None
 
 
-def re_word(text, pattern):
-    import re
-    return bool(re.search(pattern, text))
+@app.get("/health")
+def health():
+    models = model_names(False)
+    return jsonify(ok=True, ai=models[0][0] if models else None, voice="edge-tts+jarvis-dsp")
 
 
-def tasks_for_today(cfg):
-    if not cfg.get("google"):
-        return {"text": "Conecta Google para consultar las tareas de hoy.", "connected": False}
-    today = time.strftime("%Y-%m-%d")
-    lists = google_api(cfg, "https://tasks.googleapis.com/tasks/v1/users/@me/lists")
-    items = []
-    for lst in lists.get("items") or []:
-        data = google_api(cfg, f"https://tasks.googleapis.com/tasks/v1/lists/{urllib.parse.quote(lst['id'])}/tasks?showCompleted=false&maxResults=100")
-        items += [t["title"] for t in data.get("items", [])
-                  if t.get("status") != "completed" and (t.get("due") or "")[:10] == today]
-    return {"text": ("Tareas de hoy: " + "; ".join(items) + ".") if items else "No tienes tareas de Google Tasks para hoy.",
-            "connected": True, "items": items}
+@app.get("/api/session")
+def api_session():
+    return jsonify(authenticated=bool(session.get("auth")))
 
 
-def create_reminder(cfg, title, due_text):
-    lists = google_api(cfg, "https://tasks.googleapis.com/tasks/v1/users/@me/lists")
-    lst = (lists.get("items") or [None])[0]
-    if not lst:
-        token = google_token(cfg)
-        req = urllib.request.Request("https://tasks.googleapis.com/tasks/v1/users/@me/lists",
-                                     data=json.dumps({"title": "Jarvis"}).encode(),
-                                     headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-                                     method="POST")
-        with urllib.request.urlopen(req, timeout=20) as response:
-            lst = json.loads(response.read().decode())
-    due = None
-    if due_text:
-        import datetime
-        day = datetime.date.today() + datetime.timedelta(days=1 if due_text == "mañana" else 0)
-        if due_text not in ("hoy", "mañana"):
+@app.post("/api/login")
+def api_login():
+    ip, now = request.remote_addr, time.monotonic()
+    attempts, last = ATTEMPTS.get(ip, (0, 0))
+    if now - last >= 60:
+        attempts = 0
+    if attempts >= 8:
+        return jsonify(error="Demasiados intentos. Espera un minuto."), 429
+    if hmac.compare_digest(hashlib.sha256(str(body().get("pin", "")).encode()).digest(), PIN_HASH):
+        session["auth"] = True
+        ATTEMPTS.pop(ip, None)
+        return jsonify(ok=True)
+    ATTEMPTS[ip] = (attempts + 1, now)
+    return jsonify(error="PIN incorrecto."), 401
+
+
+@app.post("/api/logout")
+def api_logout():
+    session.clear()
+    return jsonify(ok=True)
+
+
+PIN_GATE = """
+<dialog id="pinGate" style="border:1px solid #8c5c12;border-radius:20px;padding:24px;color:#ffd27a;background:#090e17">
+  <form id="pinForm"><h2>Jarvis · acceso privado</h2>
+    <label>PIN <input id="pinInput" type="password" inputmode="numeric" required autofocus></label>
+    <button>Desbloquear</button><p id="pinError" role="alert"></p>
+  </form>
+</dialog>
+<script>
+  const gate=document.getElementById('pinGate');gate.showModal();
+  document.getElementById('pinForm').onsubmit=async e=>{
+    e.preventDefault();
+    try {
+      const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({pin:document.getElementById('pinInput').value})});
+      if(r.ok){location.reload();return}
+      document.getElementById('pinError').textContent=(await r.json()).error;
+    }catch{document.getElementById('pinError').textContent='No hay conexión con Jarvis.'}
+    document.getElementById('pinInput').select();
+  };
+  gate.addEventListener('cancel',e=>e.preventDefault());
+</script>
+"""
+
+
+@app.get("/")
+def index():
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+    if not session.get("auth"):
+        html = html.replace("</body>", PIN_GATE + "</body>")
+    return Response(html, mimetype="text/html", headers={"Cache-Control": "no-store, must-revalidate"})
+
+
+@app.get("/<path:asset>")
+def static_asset(asset):
+    res = send_from_directory(UI_DIR, asset)
+    if asset == "sw.js":
+        res.headers["Cache-Control"] = "no-store"
+    return res
+
+
+@app.get("/api/status")
+@app.get("/api/briefing")
+@app.route("/api/voice", methods=["GET", "POST"])
+@app.post("/api/teach")
+@app.post("/api/location")
+@app.post("/api/google/client")
+@app.post("/api/spotify/client")
+@app.post("/api/apps")
+def assistant_api():
+    return jsonify(result(request.path[5:].replace("/", "_"), body() if request.method == "POST" else {}))
+
+
+@app.post("/api/chat")
+@app.post("/api/chat/stream")
+def api_chat():
+    data = body()
+    text = str(data.get("text") or "").strip()[:4000]
+    if not text:
+        raise AssistantError("Escribe un mensaje.")
+    events = run(DATA_DIR, "chat", {"text": text, "timezone": data.get("timezone"), "offset": data.get("offset")})
+    if request.path.endswith("/stream"):
+        def lines():
             try:
-                day = datetime.date.fromisoformat(due_text)
-            except ValueError:
-                day = None
-        if day:
-            due = f"{day.isoformat()}T00:00:00.000Z"
-    token = google_token(cfg)
-    body = json.dumps({"title": title, **({"due": due} if due else {})}).encode()
-    req = urllib.request.Request(f"https://tasks.googleapis.com/tasks/v1/lists/{urllib.parse.quote(lst['id'])}/tasks",
-                                 data=body, headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=20) as response:
-        return json.loads(response.read().decode())
+                for event in events:
+                    yield json.dumps(event, ensure_ascii=False) + "\n"
+            except Exception:
+                app.logger.exception("No se pudo completar la conversación")
+                yield json.dumps({"error": "No se pudo completar la respuesta."}) + "\n"
+            finally:
+                events.close()
+        return Response(lines(), mimetype="application/x-ndjson",
+                        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    for event in events:
+        if event.get("done"):
+            return jsonify({k: v for k, v in event.items() if k != "done"})
 
 
-WEATHER_ES = {
-    0: "despejado", 1: "mayormente despejado", 2: "parcialmente nublado", 3: "nublado",
-    45: "niebla", 51: "llovizna ligera", 61: "lluvia ligera", 63: "lluvia", 65: "lluvia intensa",
-    71: "nieve ligera", 75: "nieve intensa", 80: "chubascos", 95: "tormenta",
-}
+@app.route("/api/activity", methods=["GET", "POST"])
+def activity():
+    return jsonify(state="idle") if request.method == "GET" else jsonify(ok=True)
 
 
-def weather_for(city):
-    if not city:
-        return "Indícame una ciudad para consultar el tiempo."
-    search = http_json("https://geocoding-api.open-meteo.com/v1/search?name="
-                       + urllib.parse.quote(city) + "&count=1&language=es&format=json")
-    place = (search.get("results") or [None])[0]
-    if not place:
-        return f"No encontré la ubicación “{city}”."
-    params = urllib.parse.urlencode({
-        "latitude": place["latitude"], "longitude": place["longitude"],
-        "current": "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m",
-        "timezone": "auto",
-    })
-    data = http_json(f"https://api.open-meteo.com/v1/forecast?{params}")
-    cur = data.get("current") or {}
-    desc = WEATHER_ES.get(cur.get("weather_code"), "condiciones variables")
-    return (f"{place['name']}{', ' + place['admin1'] if place.get('admin1') else ''}: {desc}, "
-            f"{round(cur.get('temperature_2m', 0))} °C (sensación {round(cur.get('apparent_temperature', 0))} °C), "
-            f"viento {round(cur.get('wind_speed_10m', 0))} km/h.")
+def callback_url(provider):
+    base = os.getenv("JARVIS_PUBLIC_URL") or request.host_url
+    return base.rstrip("/") + callback_path(provider)
 
 
-def ai_provider():
-    if os.environ.get("GEMINI_API_KEY"):
-        return "gemini"
-    if os.environ.get("OPENAI_API_KEY"):
-        return "openai"
-    return None
+@app.get("/api/<provider>/connect")
+def connect(provider):
+    if not SLUG.fullmatch(provider):
+        raise AssistantError("Servicio desconocido.", 404)
+    auth = result("authorize", {"provider": provider, "redirect": callback_url(provider)})
+    session[provider + "_state"] = auth["state"]
+    return redirect(auth["url"])
 
 
-def ai_chat(system, text):
-    provider = ai_provider()
-    if provider == "gemini":
-        models = [os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
-        body = {
-            "systemInstruction": {"parts": [{"text": system}]},
-            "contents": [{"role": "user", "parts": [{"text": text}]}],
-            "generationConfig": {"temperature": 0.6, "maxOutputTokens": 600},
-        }
-        last_error = None
-        for model in dict.fromkeys(models):
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model)}:generateContent?key={urllib.parse.quote(os.environ['GEMINI_API_KEY'])}"
-            for _ in range(2):
-                try:
-                    data = http_json(url, "POST", body, timeout=20)
-                    answer = (data.get("candidates") or [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "").strip()
-                    if answer:
-                        return answer
-                    last_error = RuntimeError("Respuesta vacía del modelo")
-                except Exception as e:
-                    last_error = e
-        raise RuntimeError(str(last_error))
-    if provider == "openai":
-        base = (os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
-        model = os.environ.get("OPENAI_MODEL") or "gpt-4o-mini"
-        data = http_json(base + "/chat/completions", "POST", {
-            "model": model, "temperature": 0.6, "max_tokens": 600,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
-        }, headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]})
-        return (data.get("choices") or [{}])[0].get("message", {}).get("content", "").strip()
-    raise RuntimeError("Configura GEMINI_API_KEY o OPENAI_API_KEY en el servidor cloud.")
+@app.get("/oauth/callback", defaults={"provider": "google"})
+@app.get("/oauth/<provider>/callback")
+def callback(provider):
+    try:
+        result("callback", {"provider": provider, "redirect": callback_url(provider), "state": request.args.get("state"),
+                            "browser_state": session.pop(provider + "_state", ""), "code": request.args.get("code")})
+    except AssistantError as error:
+        return Response(f'<meta name="viewport" content="width=device-width"><p>{escape(str(error))}</p>'
+                        '<a href="/?ajustes">Volver a los ajustes de Jarvis</a>', status=error.status,
+                        mimetype="text/html", headers={"Cache-Control": "no-store"})
+    return redirect("/?ajustes")
+
+
+@app.post("/api/<provider>/disconnect")
+def disconnect(provider):
+    body()
+    return jsonify(result("disconnect", {"provider": provider}))
+
+
+@lru_cache(maxsize=1)
+def voice_engine():
+    spec = importlib.util.spec_from_file_location("jarvis_voice", ROOT / "jarvis-voice.py")
+    engine = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(engine)
+    return engine
 
 
 def synth_neural(text, preset, intensity):
     import edge_tts
     import imageio_ffmpeg
 
-    voice = os.environ.get("EDGE_VOICE") or "es-ES-AlvaroNeural"
-    key = hashlib.sha256(f"{voice}|{text}|{preset}|{intensity:.2f}".encode("utf-8")).hexdigest()[:24]
-    cached = os.path.join(VOICE_CACHE, key + ".wav")
-    if os.path.isfile(cached):
-        with open(cached, "rb") as f:
-            return f.read()
-    with tempfile.TemporaryDirectory(prefix="jarvis-speak-") as tmp:
-        mp3 = os.path.join(tmp, "voz.mp3")
-        wav_in = os.path.join(tmp, "bruto.wav")
-        wav_out = os.path.join(tmp, "jarvis.wav")
+    voice = os.getenv("EDGE_VOICE") or "es-ES-AlvaroNeural"
+    key = hashlib.sha256(f"{voice}|{text}|{preset}|{intensity:.2f}".encode()).hexdigest()[:24]
+    cached = VOICE_CACHE / (key + ".wav")
+    try:
+        return cached.read_bytes()
+    except FileNotFoundError:
+        pass
+    with tempfile.TemporaryDirectory(prefix="jarvis-speak-", dir=VOICE_CACHE) as tmp:
+        mp3, raw, wav = (Path(tmp) / name for name in ("voz.mp3", "bruto.wav", "voz.wav"))
         try:
-            asyncio.run(edge_tts.Communicate(text, voice, rate="-6%", pitch="-4Hz").save(mp3))
+            asyncio.run(edge_tts.Communicate(text, voice, rate="-6%", pitch="-4Hz").save(str(mp3)))
         except Exception:
-            # Respaldo gratuito si Microsoft rechaza Edge TTS
             from gtts import gTTS
-            gTTS(text=text, lang="es").save(mp3)
-        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error",
-                        "-i", mp3, "-ac", "1", "-ar", "22050", "-c:a", "pcm_s16le", wav_in],
-                       check=True, timeout=60)
-        x, rate = jarvis_voice.read_wav(wav_in)
-        jarvis_voice.write_wav(wav_out, jarvis_voice.apply_effect(x, rate, preset, intensity), rate)
-        with open(wav_out, "rb") as f:
-            audio = f.read()
+            gTTS(text=text, lang="es").save(str(mp3))
+        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-i", mp3,
+                        "-ac", "1", "-ar", "22050", "-c:a", "pcm_s16le", raw], check=True, timeout=60)
+        engine = voice_engine()
+        samples, rate = engine.read_wav(raw)
+        engine.write_wav(wav, engine.apply_effect(samples, rate, preset, intensity), rate)
+        audio = wav.read_bytes()
         try:
-            with open(cached, "wb") as f:
-                f.write(audio)
-            files = sorted((os.path.join(VOICE_CACHE, n) for n in os.listdir(VOICE_CACHE)), key=os.path.getmtime)
-            for old in files[:-40]:
-                os.remove(old)
+            wav.replace(cached)
+            for old in sorted(VOICE_CACHE.glob("*.wav"), key=os.path.getmtime)[:-40]:
+                old.unlink(missing_ok=True)
         except OSError:
             pass
         return audio
 
 
-PIN_GATE = """
-<div id="pinGate" style="position:fixed;inset:0;z-index:50;display:none;place-items:center;background:rgba(3,6,11,.92);backdrop-filter:blur(16px)">
-  <form id="pinForm" style="width:min(88vw,340px);padding:28px;border:1px solid rgba(245,166,35,.45);border-radius:20px;background:rgba(9,14,23,.96);box-shadow:0 0 60px rgba(245,166,35,.18);text-align:center">
-    <div style="color:#ffd27a;font:700 15px ui-monospace,monospace;letter-spacing:.42em;margin-bottom:6px">JARVIS</div>
-    <div style="color:#8ce8ff;font:10px ui-monospace,monospace;letter-spacing:.2em;margin-bottom:22px">ACCESO SEGURO · NUBE 24/7</div>
-    <input id="pinInput" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" placeholder="PIN" style="width:100%;text-align:center;font:700 24px ui-monospace,monospace;letter-spacing:.4em;color:#f7f2e8;background:rgba(140,232,255,.06);border:1px solid rgba(140,232,255,.35);border-radius:12px;padding:13px;outline:none;margin-bottom:14px">
-    <button type="submit" style="width:100%;padding:12px;border:0;border-radius:12px;background:linear-gradient(135deg,#d99216,#f5b63a);color:#070a10;font:700 11px ui-monospace,monospace;letter-spacing:.2em;cursor:pointer">DESBLOQUEAR</button>
-    <div id="pinError" style="color:#ff9b7a;font:11px ui-monospace,monospace;margin-top:12px;min-height:14px"></div>
-  </form>
-</div>
-<script>
-(async()=>{
-  try{
-    const r=await fetch('/api/session');const s=await r.json();
-    if(s.authenticated)return;
-    const gate=document.getElementById('pinGate');gate.style.display='grid';
-    document.getElementById('pinForm').onsubmit=async e=>{
-      e.preventDefault();const pin=document.getElementById('pinInput').value.trim();
-      const res=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin})});
-      const data=await res.json();
-      if(res.ok){location.reload()}else{document.getElementById('pinError').textContent=data.error||'PIN incorrecto';document.getElementById('pinInput').value='';document.getElementById('pinInput').focus()}
-    };
-    document.getElementById('pinInput').focus();
-  }catch(e){}
-})();
-</script>
-"""
-
-
-@app.before_request
-def require_pin():
-    path = request.path
-    open_paths = ("/", "/health", "/manifest.webmanifest", "/icon.svg", "/icon-192.png",
-                  "/icon-512.png", "/sw.js", "/api/session", "/api/login")
-    if path in open_paths or path.startswith("/static/"):
-        return None
-    if not session.get("auth"):
-        return jsonify({"error": "Desbloquea Jarvis con tu PIN."}), 401
-    return None
-
-
-@app.get("/health")
-def health():
-    return jsonify({"ok": True, "ai": ai_provider(), "voice": "edge-tts+jarvis-dsp"})
-
-
-@app.get("/api/session")
-def api_session():
-    return jsonify({"authenticated": bool(session.get("auth"))})
-
-
-@app.post("/api/login")
-def api_login():
-    ip = request.remote_addr or "?"
-    now = time.time()
-    attempts = ATTEMPTS.get(ip, (0, 0))
-    if attempts[1] > now - 60 and attempts[0] >= 8:
-        return jsonify({"error": "Demasiados intentos. Espera un minuto."}), 429
-    pin = str((request.get_json(silent=True) or {}).get("pin", ""))
-    if hmac.compare_digest(hashlib.sha256(pin.encode()).hexdigest(), PIN_HASH):
-        session["auth"] = True
-        ATTEMPTS.pop(ip, None)
-        return jsonify({"ok": True})
-    ATTEMPTS[ip] = (attempts[0] + 1, now)
-    return jsonify({"error": "PIN incorrecto, señor."}), 401
-
-
-@app.post("/api/logout")
-def api_logout():
-    session.clear()
-    return jsonify({"ok": True})
-
-
-@app.get("/")
-def index():
-    with open(os.path.join(UI_DIR, "index.html"), "r", encoding="utf-8") as f:
-        html = f.read()
-    return Response(html.replace("</body>", PIN_GATE + "</body>"), mimetype="text/html",
-                    headers={"Cache-Control": "no-store, must-revalidate"})
-
-
-@app.get("/<path:asset>")
-def static_asset(asset):
-    import mimetypes
-    file = os.path.abspath(os.path.join(UI_DIR, asset))
-    if not file.startswith(os.path.abspath(UI_DIR) + os.sep) or not os.path.isfile(file):
-        return jsonify({"error": "No encontrado."}), 404
-    mimetypes.add_type("application/manifest+json", ".webmanifest")
-    resp = send_file(file, mimetype=mimetypes.guess_type(file)[0] or "application/octet-stream")
-    if asset == "sw.js":
-        resp.headers["Cache-Control"] = "no-store"
-    return resp
-
-
-@app.get("/api/status")
-def api_status():
-    cfg = load_config()
-    return jsonify({"cloud": True, "google": bool(cfg.get("google")),
-                    "googleClient": bool(google_client()), "memories": len(cfg["memories"]),
-                    "model": os.environ.get("GEMINI_MODEL") or os.environ.get("OPENAI_MODEL") or "sin IA",
-                    "location": cfg.get("location", ""), "voice": cfg["voice"]})
-
-
-@app.get("/api/voice")
-def api_voice():
-    return jsonify({**load_config()["voice"], "presets": VOICE_PRESETS})
-
-
-@app.post("/api/voice")
-def api_voice_set():
-    body = request.get_json(silent=True) or {}
-    cfg = load_config()
-    if "preset" in body:
-        if body["preset"] not in VOICE_PRESETS:
-            return jsonify({"error": "Efecto no válido."}), 400
-        cfg["voice"]["preset"] = body["preset"]
-    if "intensity" in body:
-        try:
-            value = float(body["intensity"])
-        except (TypeError, ValueError):
-            return jsonify({"error": "Intensidad no válida."}), 400
-        if not 0 <= value <= 2:
-            return jsonify({"error": "Intensidad fuera de rango."}), 400
-        cfg["voice"]["intensity"] = value
-    save_config(cfg)
-    return jsonify(cfg["voice"])
-
-
 @app.post("/api/speak")
 def api_speak():
-    body = request.get_json(silent=True) or {}
-    text = str(body.get("text") or "").strip()[:2000]
+    data = body()
+    text = str(data.get("text") or "").strip()[:2000]
     if not text:
-        return jsonify({"error": "No hay texto para hablar."}), 400
-    cfg = load_config()
-    preset = body.get("preset") if body.get("preset") in VOICE_PRESETS else cfg["voice"]["preset"]
+        raise AssistantError("No hay texto para hablar.")
+    v = result("voice")
+    preset = data.get("preset") if data.get("preset") in PRESETS else v["preset"]
     try:
-        intensity = float(body.get("intensity", cfg["voice"]["intensity"]))
-    except (TypeError, ValueError):
-        intensity = cfg["voice"]["intensity"]
+        intensity = float(data.get("intensity", v["intensity"]))
+    except (ValueError, TypeError):
+        intensity = v["intensity"]
     try:
-        audio = synth_neural(text, preset, max(0.0, min(2.0, intensity)))
-    except Exception as e:
-        return jsonify({"error": f"No pude sintetizar la voz: {e}"}), 503
+        audio = synth_neural(text, preset, min(2, max(0, intensity)))
+    except Exception:
+        raise AssistantError("No pude preparar el efecto de voz.", 503) from None
     return Response(audio, mimetype="audio/wav", headers={"Cache-Control": "no-store"})
 
 
-@app.post("/api/teach")
-def api_teach():
-    fact = str((request.get_json(silent=True) or {}).get("fact") or "").strip()[:1000]
-    if not fact:
-        return jsonify({"error": "Escribe qué quieres que recuerde."}), 400
-    cfg = load_config()
-    if fact not in cfg["memories"]:
-        cfg["memories"].append(fact)
-    save_config(cfg)
-    return jsonify({"ok": True})
-
-
-@app.post("/api/location")
-def api_location():
-    cfg = load_config()
-    cfg["location"] = str((request.get_json(silent=True) or {}).get("location") or "").strip()[:120]
-    save_config(cfg)
-    return jsonify({"ok": True, "location": cfg["location"]})
-
-
-@app.get("/api/briefing")
-def api_briefing():
-    cfg = load_config()
-    try:
-        weather = weather_for(cfg.get("location"))
-    except Exception:
-        weather = "No pude consultar el tiempo ahora."
-    try:
-        tasks = tasks_for_today(cfg)
-    except Exception as e:
-        tasks = {"text": f"No pude consultar las tareas: {e}", "connected": False}
-    return jsonify({"weather": weather, "weatherError": weather.startswith("No pude"),
-                    "tasks": tasks["text"], "tasksConnected": tasks["connected"],
-                    "location": cfg.get("location", "")})
-
-
-@app.post("/api/chat")
-def api_chat():
-    text = str((request.get_json(silent=True) or {}).get("text") or "").strip()[:4000]
-    if not text:
-        return jsonify({"error": "Escribe un mensaje."}), 400
-    cfg = load_config()
-    import re
-    reminder = re.match(r"^recuérdame\s+(.+?)(?:\s+(?:para\s+)?(hoy|mañana))?\.?$", text, re.I)
-    if reminder:
-        try:
-            task = create_reminder(cfg, reminder.group(1).strip(), (reminder.group(2) or "").lower())
-            return jsonify({"answer": f"Señor, listo. Te recordaré “{task['title']}”."})
-        except Exception as e:
-            return jsonify({"answer": f"Señor, no pude crear el recordatorio: {e}"})
-    extra = ""
-    try:
-        extra = google_context(cfg, text) or ""
-    except Exception as e:
-        extra = f"No pude consultar Google: {e}"
-    if re.search(r"tiempo|clima|temperatura|llueve", text, re.I):
-        try:
-            extra += " Tiempo actual: " + weather_for(cfg.get("location"))
-        except Exception:
-            extra += " No pude consultar el tiempo ahora."
-    memory = "\n".join(f"- {m}" for m in cfg["memories"]) or "Sin enseñanzas guardadas todavía."
-    system = (f"Eres Jarvis, un asistente personal que responde en español, de forma breve y natural. "
-              f"Dirígete siempre al usuario como “señor”. Usa estas enseñanzas: {memory}\n"
-              f"Datos conectados (úsalos como fuente y no inventes): {extra or 'No se consultaron servicios externos.'}")
-    try:
-        answer = ai_chat(system, text)
-    except Exception:
-        # Aun si el proveedor de IA falla, Jarvis responde y se le escucha
-        return jsonify({"answer": "Señor, mis sistemas están recuperándose. Inténtelo de nuevo en un momento.", "fallback": True})
-    if not re.search(r"\bseñor\b", answer, re.I):
-        answer = f"Señor, {answer}"
-    return jsonify({"answer": answer})
-
-
-@app.post("/api/activity")
-def api_activity():
-    return jsonify({"ok": True})
-
-
-@app.get("/api/activity")
-def api_activity_get():
-    return jsonify({"state": "idle"})
-
-
-@app.post("/api/google/client")
-def api_google_client():
-    body = request.get_json(silent=True) or {}
-    client = body.get("installed") or body.get("web") or body
-    if not client.get("client_id") or not client.get("client_secret"):
-        return jsonify({"error": "Ese archivo no parece un cliente OAuth de Google."}), 400
-    with open(CLIENT_PATH, "w", encoding="utf-8") as f:
-        json.dump(body, f, ensure_ascii=False, indent=2)
-    return jsonify({"ok": True})
-
-
-@app.get("/api/google/connect")
-def api_google_connect():
-    client = google_client()
-    if not client:
-        return jsonify({"error": "Sube primero el JSON OAuth de Google desde Ajustes."}), 400
-    state = secrets.token_urlsafe(24)
-    session["oauth_state"] = state
-    params = urllib.parse.urlencode({
-        "client_id": client["client_id"], "redirect_uri": public_url() + "/oauth/callback",
-        "response_type": "code", "access_type": "offline", "prompt": "consent", "state": state,
-        "scope": " ".join(["openid", "email", "https://www.googleapis.com/auth/gmail.readonly",
-                           "https://www.googleapis.com/auth/calendar.events",
-                           "https://www.googleapis.com/auth/tasks"]),
-    })
-    return redirect("https://accounts.google.com/o/oauth2/v2/auth?" + params)
-
-
-@app.get("/oauth/callback")
-def oauth_callback():
-    if session.get("oauth_state") != request.args.get("state") or not request.args.get("code"):
-        return jsonify({"error": "Autorización no válida."}), 400
-    client = google_client()
-    form = urllib.parse.urlencode({
-        "code": request.args.get("code"), "client_id": client["client_id"],
-        "client_secret": client["client_secret"], "redirect_uri": public_url() + "/oauth/callback",
-        "grant_type": "authorization_code",
-    }).encode()
-    req = urllib.request.Request("https://oauth2.googleapis.com/token", data=form,
-                                 headers={"Content-Type": "application/x-www-form-urlencoded"})
-    with urllib.request.urlopen(req, timeout=20) as response:
-        data = json.loads(response.read().decode())
-    cfg = load_config()
-    cfg["google"] = {"access_token": data["access_token"], "refresh_token": data.get("refresh_token"),
-                     "expires_at": time.time() + data.get("expires_in", 3600)}
-    save_config(cfg)
-    return "<meta name='viewport' content='width=device-width'><body style='background:#03060b;color:#ffd27a;font-family:system-ui;padding:32px'><h2>Google conectado, señor. Ya puedes volver a Jarvis.</h2></body>"
-
-
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8090)), threaded=True)
+    app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8090)), threaded=True)

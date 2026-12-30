@@ -2,7 +2,7 @@
 
 Uso:
   python cloud/test_cloud.py [URL] [PIN]
-Por defecto: https://jarvis-24-7-m1vc.onrender.com / 482915
+Por defecto: servidor local y variable JARVIS_PIN.
 """
 
 import http.cookiejar
@@ -16,9 +16,15 @@ import urllib.error
 import urllib.request
 import wave
 import io
+import unittest
 
-BASE = (sys.argv[1] if len(sys.argv) > 1 else "https://jarvis-24-7-m1vc.onrender.com").rstrip("/")
-PIN = sys.argv[2] if len(sys.argv) > 2 else "482915"
+if __name__ != "__main__":
+    raise unittest.SkipTest("Prueba manual contra un servidor de integración con PIN y servicios externos.")
+
+BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8090").rstrip("/")
+PIN = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("JARVIS_PIN")
+if not PIN:
+    sys.exit("Indica el PIN de tu servidor de prueba o configura JARVIS_PIN.")
 
 cj = http.cookiejar.CookieJar()
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
@@ -61,6 +67,7 @@ def wav_info(data):
 print(f"=== JARVIS CLOUD · TESTS ({BASE}) ===", flush=True)
 
 # 1. Acceso sin autenticar
+check("Portal PIN antes de iniciar sesión", b"pinGate" in call("/")[1])
 st, body, _ = call("/health")
 check("GET /health sin PIN", st == 200 and json.loads(body).get("ok"))
 st, body, _ = call("/api/chat", {"text": "hola"})
@@ -72,7 +79,7 @@ check("PIN incorrecto rechazado (401)", st == 401, f"status={st}")
 st, body, hdrs = call("/api/login", {"pin": PIN})
 check("PIN correcto aceptado (200)", st == 200 and json.loads(body).get("ok"))
 secure = any(c.secure for c in cj)
-check("Cookie de sesión Secure en HTTPS", secure, "Secure=True" if secure else "Secure=False")
+check("Cookie de sesión acorde al origen", secure == BASE.startswith("https://"))
 st, body, _ = call("/api/session")
 check("/api/session autenticado", st == 200 and json.loads(body).get("authenticated"))
 
@@ -85,10 +92,10 @@ for path, mime in [("/", "text/html"), ("/manifest.webmanifest", "manifest"),
           f"{st} {h.get('Content-Type')} {len(body)}B")
 
 html = call("/")[1].decode("utf-8", errors="replace")
-check("Portal PIN inyectado en la app", "pinGate" in html)
+check("Portal desbloqueado", "pinGate" not in html)
 check("Reproductor de audio iOS presente", 'id="player" playsinline' in html)
-check("Sondeo de actividad NO se ejecuta en nube", "if(!isCloud)setInterval(localActivity,1000)" in html)
-check("Service Worker actualizado a v3", "jarvis-hud-v3" in call("/sw.js")[1].decode())
+check("Sin parte meteorológico al arrancar", "/api/briefing" not in html)
+check("Service Worker actualizado", "jarvis-hud-v5" in call("/sw.js")[1].decode())
 
 # 4. Casos de error controlados
 st, _, _ = call("/api/chat", {"text": "   "})

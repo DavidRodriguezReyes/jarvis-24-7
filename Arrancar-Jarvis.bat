@@ -1,3 +1,3 @@
 @echo off
 start "" /min node "%~dp0jarvis-server.js"
-start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%USERPROFILE%\jarvis.ps1"
+start "" powershell -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0jarvis-desktop.ps1"
